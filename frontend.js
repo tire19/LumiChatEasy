@@ -104,6 +104,16 @@ const css = `
 .ec-panel .ec-label{word-break:keep-all;min-width:0;overflow-wrap:anywhere}
 .ec-panel button svg{color:var(--ec-muted);width:17px;height:17px}
 .ec-panel .ec-restore-link{color:var(--ec-muted);font-size:12px}
+.ec-panel .ec-chip{
+ width:18px;height:18px;border:1px solid #86939e8c;border-radius:50%;
+ box-sizing:border-box;flex:none;background:var(--ec-paper,transparent)
+}
+.ec-panel .ec-paint{min-height:48px;border:1px solid var(--ec-line);font-weight:500}
+.ec-panel .ec-paint[aria-pressed=true]{border-color:var(--ec-accent);background:var(--ec-wash)}
+.ec-panel .ec-paint svg{margin-left:auto;color:var(--ec-accent)}
+.ec-panel .ec-paint[aria-pressed=false] svg{visibility:hidden}
+.ec-panel .ec-paint-head{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+.ec-panel:has(.ec-paint){grid-template-columns:repeat(2,minmax(0,1fr))}
 .ec-tool-head{display:none}
 [data-easy-input] [data-spindle-mount="chat_toolbar"] > :has(.ec-tool-head){display:contents!important}
 [data-easy-input] .ec-tool-head:not([hidden]){
@@ -202,6 +212,27 @@ const css = `
  color:var(--ec-text)!important;font-weight:500
 }
 [data-easy-chat] [data-ec-ready] [data-component="MessageContent"] :is(pre,table){max-width:100%;overflow-x:auto}
+/* Paper belongs only to the AI's native body. Editors, receipts, user
+   messages, and dedicated shortcut layouts keep their own backgrounds. */
+[data-ec-paper="sky"]{--ec-paper:#e9fdff;--ec-ink:#09090b;--ec-note:#606b70;--ec-link:#006475}
+[data-ec-paper="lilac"]{--ec-paper:#f4efff;--ec-ink:#251d37;--ec-note:#685e77;--ec-link:#6241a0}
+[data-ec-paper="night"]{--ec-paper:#142c39;--ec-ink:#f1fbff;--ec-note:#b1c9d3;--ec-link:#8fdef1}
+[data-ec-paper="plain"]{--ec-paper:transparent}
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"]{
+ background:var(--ec-paper)!important;color:var(--ec-ink)!important;
+ border-radius:4px 20px 20px 20px;box-sizing:border-box;max-width:100%;min-width:0;
+ padding:16px 20px;line-height:1.62!important;
+ --ec-text:var(--ec-ink);--ec-muted:var(--ec-note);
+ --lumiverse-text:var(--ec-ink);--lumiverse-text-muted:var(--ec-note);--lumiverse-text-dim:var(--ec-note);
+ --lumiverse-prose-bold:var(--ec-ink);--lumiverse-prose-italic:var(--ec-note);
+ --lumiverse-prose-dialogue:var(--ec-ink);--lumiverse-primary-text:var(--ec-link);
+ --lumiverse-fill-subtle:color-mix(in srgb,var(--ec-ink) 5%,transparent);
+ --lumiverse-fill-strong:color-mix(in srgb,var(--ec-ink) 7%,transparent);
+ --lumiverse-border:color-mix(in srgb,var(--ec-ink) 15%,transparent);
+}
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"] [class*="_codeBlock_"]{
+ background:#1a2835;--lumiverse-text:#edf5fb;--lumiverse-text-dim:#bdd1dc;--lumiverse-fill-subtle:#ffffff0f
+}
 [data-easy-input][data-ec-narrow] .ec-row button:not(.ec-model){padding:0;gap:0}
 [data-easy-input][data-ec-narrow] .ec-row .ec-label{display:none}
 [data-easy-input][data-ec-tight] .ec-model svg:first-child{display:none}
@@ -215,6 +246,9 @@ const css = `
  }
  [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready]{padding-inline:7px!important}
  [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready] > [class*="_avatar_"]{left:7px}
+ [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"]{
+  padding:13px 20px 13px clamp(11px,3.7vw,17px);border-radius:4px 17px 17px 17px
+ }
  [data-easy-chat] [data-ec-ready] [data-component="SwipeControls"] button{min-width:40px;min-height:40px}
  .ec-panel button{min-height:44px}
  .ec-panel{padding:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -225,6 +259,7 @@ const css = `
 }
 `;
 const paths = {
+ check:'m5 12 4 4L19 6',
  plus:'M12 5v14M5 12h14', bolt:'M14 2 4 14h7l-1 8 10-13h-8l2-7Z',
  note:'M6 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 8h4m-4 8h4M10 8h6m-6 4h4',
  link:'M10 13a5 5 0 0 0 7.5 0l3-3a5 5 0 0 0-7-7L12 4.5M14 11a5 5 0 0 0-7.5 0l-3 3a5 5 0 0 0 7 7l1.5-1.5',
@@ -256,6 +291,19 @@ const flag=(el,k,v)=>{if(el.hasAttribute(k)!==!!v)el.toggleAttribute(k,!!v)};
 const cell='[data-component="MinimalMessage"],[data-component="BubbleMessage"]';
 const menuNames={home:'홈',regen:'재생성',continue:'계속 쓰기',oneliner:'대리 작성',persona:'페르소나',connections:'연결 전환',connectionsPicker:'연결 선택기',lorebook:'로어북',addons:'페르소나 애드온',guides:'유도 생성',quickReplies:'빠른 답장',tools:'채팅 도구',extras:'부가 기능',selectMessages:'메시지 선택',promptVariables:'프롬프트 변수',altFields:'대체 필드'};
 const writingIds=['quickReplies','oneliner','guides'];
+const paperKey='lumi_chat_easy:paper:v1';
+const papers={sky:'하늘',lilac:'라일락',night:'밤바다',plain:'기본'};
+function loadPaper(){
+ try{
+  const value=window.localStorage.getItem(paperKey);
+  if(Object.hasOwn(papers,value))return value;
+ }catch{}
+ return 'sky';
+}
+function paperChip(id){
+ const chip=tag('span','ec-chip');chip.dataset.ecPaper=id;
+ chip.setAttribute('aria-hidden','true');return chip;
+}
 function shortcutKey(b){
  const name=b.textContent.trim();
  if(/^(작가 노트|Author[’']?s Note)$/i.test(name)||b.querySelector('.lucide-sticky-note'))return 'note';
@@ -277,9 +325,117 @@ function openedTool(area){
  }
  return null;
 }
+// The Android WebView shrinks the list itself. Other hosts only move the
+// composer. Measure the readable height once, without adding a second inset.
+function followKeyboard(view,area,enabled,latest){
+ const viewport=window.visualViewport;
+ const composer='textarea[name="chat-message"]';
+ let session,raf=0,settle=0,release=0;
+ const watch=new ResizeObserver(schedule);
+ const insets=new MutationObserver(schedule);
+ function measure(list){
+  const box=list.getBoundingClientRect();
+  const scale=box.height/list.clientHeight||1;
+  const edge=Math.min(box.bottom,area.getBoundingClientRect().top,
+    viewport?viewport.offsetTop+viewport.height:window.innerHeight);
+  return {scale,edge,room:(edge-box.top)/scale,width:list.clientWidth,
+   height:list.clientHeight,screen:viewport?.height||window.innerHeight,
+   inset:parseFloat(getComputedStyle(area).bottom)||0};
+ }
+ function stop(){
+  if(!session)return;
+  const {list}=session;session=null;
+  watch.disconnect();insets.disconnect();
+  cancelAnimationFrame(raf);raf=0;clearTimeout(settle);clearTimeout(release);
+  window.removeEventListener('resize',schedule);
+  viewport?.removeEventListener('resize',schedule);
+  viewport?.removeEventListener('scroll',schedule);
+  for(const event of ['wheel','touchmove','pointerdown','keydown'])list.removeEventListener(event,stop,true);
+ }
+ function start(e){
+  if(!enabled()||!e.target.matches(composer)||e.target.disabled||e.target.readOnly)return;
+  const list=area.parentElement.querySelector('[data-component="MessageList"]')||view.querySelector('[data-chat-scroll]');
+  if(!list?.clientHeight||Math.abs((viewport?.scale||1)-1)>.02)return;
+  if(session?.list===list&&session.field===e.target){
+   clearTimeout(release);schedule();return;
+  }
+  stop();
+  const base=measure(list);
+  if(base.room<60)return;
+  session={list,base,field:e.target,top:list.scrollTop,id:latest(),
+   tail:list.scrollHeight-list.clientHeight-list.scrollTop<=80,open:false};
+  for(const event of ['wheel','touchmove','pointerdown','keydown'])list.addEventListener(event,stop,{capture:true,passive:true});
+  watch.observe(list);watch.observe(area);
+  insets.observe(area.parentElement,{attributes:true,attributeFilter:['style']});
+  window.addEventListener('resize',schedule);
+  viewport?.addEventListener('resize',schedule);
+  viewport?.addEventListener('scroll',schedule);
+  if(e.type==='pointerdown'&&document.activeElement!==e.target)release=setTimeout(stop,1000);
+  schedule();
+ }
+ function schedule(){
+  if(!session)return;
+  if(!raf)raf=requestAnimationFrame(adjust);
+  clearTimeout(settle);
+  // Let the virtualizer measure rows and publish its final input safe zone.
+  settle=setTimeout(()=>{if(session&&!raf)raf=requestAnimationFrame(adjust)},160);
+ }
+ function adjust(){
+  raf=0;
+  if(!session)return;
+  const {list,base,id,tail,top,field}=session;
+  if(!enabled()||!list.isConnected||!field.isConnected||id!==latest()||
+     Math.abs((viewport?.scale||1)-1)>.02)return stop();
+  const now=measure(list);
+  if(Math.abs(now.width-base.width)>40||now.room<22)return stop();
+  const lost=base.room-now.room;
+  if(!session.open){
+   // A growing draft or an open tools panel alone isn't a keyboard.
+   const changed=Math.max(base.height-now.height,base.screen-now.screen,now.inset-base.inset);
+   if(lost<64||changed<48||document.activeElement!==field)return;
+   session.open=true;
+  }
+  const max=Math.max(0,list.scrollHeight-list.clientHeight);
+  // Keep the previously visible last line when reading older history.
+  // At the tail prioritize prose if a large footer or code block would
+  // consume the space above the keyboard. Do not change the message itself.
+  let goal=tail?max:top+Math.max(0,lost);
+  if(tail&&lost>36){
+   const cards=list.querySelectorAll('[data-ec-ready]');
+   const card=cards[cards.length-1];
+   const body=card?.dataset.part==='character'&&card.querySelector('[data-component="MessageContent"]');
+   if(body?.offsetHeight&&!body.hasAttribute('data-message-streaming')&&!body.querySelector('[data-long-message-toggle][aria-expanded="false"]')){
+    const paragraphs=body.querySelectorAll('[class*="_prose_"] p,[data-message-prose] p');
+    const line=paragraphs[paragraphs.length-1]||body;
+    const end=line.getBoundingClientRect().bottom;
+    const target=list.scrollTop+(end-now.edge)/now.scale;
+    const trailing=max-target;
+    if(line.offsetHeight&&trailing>Math.min(148,now.room*.47))
+     goal=target+Math.min(24,now.room*.12);
+   }
+  }
+  const y=Math.max(0,Math.min(max,goal));
+  if(Math.abs(y-list.scrollTop)>1)list.scrollTop=y;
+  if(lost<18){
+   session.open=false;
+   if(document.activeElement!==field)stop();
+  }
+ }
+ function blur(e){
+  if(session?.field!==e.target)return;
+  clearTimeout(release);release=setTimeout(stop,800);
+ }
+ area.addEventListener('pointerdown',start,true);
+ area.addEventListener('focusin',start);
+ area.addEventListener('focusout',blur);
+ return ()=>{
+  stop();area.removeEventListener('pointerdown',start,true);
+  area.removeEventListener('focusin',start);area.removeEventListener('focusout',blur);
+ };
+}
 export function setup(ctx){
  const off=[], inputs=new Set(), replies=new Set(),heads=new Map();
- let active=true,live=true,raf=0,lock=0;
+ let active=true,live=true,raf=0,lock=0,paper=loadPaper();
  const current=()=>ctx.messages.getLatestMessageId();
  const viewOf=el=>el.closest('[data-component="ChatView"]');
  const latestInput=row=>[...inputs].find(i=>i.view===row.view&&i.area.isConnected&&i.row.isConnected);
@@ -408,6 +564,23 @@ export function setup(ctx){
    const val=cap+'px';
    if(area.style.getPropertyValue('--ec-cap')!==val)area.style.setProperty('--ec-cap',val);
   }
+  function openPapers(){
+   const back=makeButton('본문 배경','back',()=>{openPanel();panel.querySelector('.ec-papers')?.focus()});
+   back.setAttribute('aria-label','더보기로 돌아가기');
+   const header=tag('div','ec-paint-head');
+   header.append(back,makeButton('닫기','close',()=>{dismiss();plus.focus({preventScroll:true})},'',false));
+   panel.replaceChildren(header);
+   for(const [id,name] of Object.entries(papers)){
+    const pick=makeButton(name,'',()=>{
+     paper=id;
+     try{window.localStorage.setItem(paperKey,id)}catch{}
+     dismiss();queue();plus.focus({preventScroll:true});
+    },'ec-paint');
+    pick.setAttribute('aria-pressed',String(paper===id));
+    pick.prepend(paperChip(id));pick.append(icon('check'));panel.append(pick);
+   }
+   panel.scrollTop=0;panel.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+  }
   function openPanel(){
    dismiss();closeTool(false);dimensions();
    const section=tag('div','ec-section');
@@ -424,6 +597,8 @@ export function setup(ctx){
    const leading=[...nativeRow.querySelectorAll(':scope > button[class*="_attachBtn_"]')];
    leading.forEach((b,i)=>appendNative(b,i?'음성 입력':'파일 첨부'));
    if(action('tools'))panel.append(makeButton('이 채팅 설정','settings',()=>subtool('settings')));
+   const colors=makeButton('본문 배경','',openPapers,'ec-papers');
+   colors.prepend(paperChip(paper));panel.append(colors);
    const direct=['persona','lorebook','addons','tools','extras'];
    if(!action('tools')||!heads.has(area))direct.push(...writingIds);
    for(const id of direct)appendNative(action(id),menuNames[id]);
@@ -446,6 +621,8 @@ export function setup(ctx){
    const on=active&&good;
    row.hidden=!on;restore.hidden=on;
    flag(area,'data-easy-input',on);flag(view,'data-easy-chat',on);
+   if(on&&view.dataset.ecPaper!==paper)view.dataset.ecPaper=paper;
+   if(!on)delete view.dataset.ecPaper;
    const {head,writing}=heads.get(area)||{};
    if(head){
     const tool=on&&openedTool(area);
@@ -489,11 +666,12 @@ export function setup(ctx){
   });
   observer.observe(area,{subtree:true,childList:true,attributes:true,attributeFilter:['title','disabled','data-composer-action','class']});
   const ro=new ResizeObserver(dimensions);ro.observe(nativeRow);ro.observe(area);
+  const unwatchKeyboard=followKeyboard(view,area,()=>live&&active&&area.hasAttribute('data-easy-input'),current);
   window.visualViewport?.addEventListener('resize',dimensions);
   const binding={area,view,row,action,dismiss,refresh,closeTool};
   inputs.add(binding);dimensions();queue();
   return ()=>{
-   inputs.delete(binding);observer.disconnect();ro.disconnect();dismiss();
+   inputs.delete(binding);unwatchKeyboard();observer.disconnect();ro.disconnect();dismiss();
    document.removeEventListener('pointerdown',outside,true);
    document.removeEventListener('keydown',esc,true);
    window.visualViewport?.removeEventListener('resize',dimensions);
@@ -503,7 +681,7 @@ export function setup(ctx){
     const slots=heads.get(area);
     if(slots){slots.head.hidden=true;slots.writing.hidden=true;slots.writing.replaceChildren();delete slots.writing.dataset.keys}
     for(const a of ['data-easy-input','data-easy-slash','data-ec-narrow','data-ec-tight'])area.removeAttribute(a);
-    area.style.removeProperty('--ec-cap');view.removeAttribute('data-easy-chat');
+    area.style.removeProperty('--ec-cap');view.removeAttribute('data-easy-chat');delete view.dataset.ecPaper;
    }
    queue();
   };
