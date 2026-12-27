@@ -59,8 +59,12 @@ const css = `
 }
 .ec-row,.ec-answer{display:flex;align-items:center;min-width:0;gap:4px;color:var(--ec-muted);font:inherit}
 .ec-row{width:100%;flex:1 1 0}
-.ec-answer{margin-top:5px;gap:3px;flex-wrap:wrap}
-.ec-answer.ec-quiet{margin-top:0;justify-content:flex-end}
+.ec-answer{gap:3px;flex-wrap:wrap;justify-content:flex-end;box-sizing:border-box;width:100%}
+[data-easy-chat] [data-ec-ready][data-part="character"] .ec-answer{
+ padding:30px 10px 9px;min-height:calc(39px + var(--ec-tap));line-height:1.25
+}
+[data-easy-chat] [data-ec-ready][data-part="character"] .ec-answer button{font-weight:500}
+[data-easy-chat] [data-ec-ready][data-part="character"] .ec-more{border-radius:50%}
 .ec-row button,.ec-answer button,.ec-panel button,.ec-restore{
  display:inline-flex;align-items:center;justify-content:center;gap:6px;
  color:inherit;font:inherit;line-height:1.3;font-size:13px;font-weight:500;letter-spacing:-.015em;
@@ -233,6 +237,27 @@ const css = `
 [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"] [class*="_codeBlock_"]{
  background:#1a2835;--lumiverse-text:#edf5fb;--lumiverse-text-dim:#bdd1dc;--lumiverse-fill-subtle:#ffffff0f
 }
+/* Join the reply and its actions into one surface. Shortcuts can replace
+   the native body with an independent design, so leave those cards alone. */
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"][data-ec-sheet] [data-component="MessageContent"]{
+ border-bottom-left-radius:0;border-bottom-right-radius:0;padding-bottom:0
+}
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"][data-ec-sheet] .ec-answer{
+ color:var(--ec-note);--ec-text:var(--ec-note);--ec-wash:color-mix(in srgb,var(--ec-ink) 8%,transparent);
+ background:var(--ec-paper);border-radius:0 0 20px 20px;box-shadow:0 -1px 0 var(--ec-paper);
+ padding:36px 11px 10px;isolation:isolate
+}
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-component="BubbleMessage"][data-ec-sheet] [class*="_content_"]:has(> [data-component="MessageContent"]){
+ padding:0!important
+}
+[data-easy-chat] [data-ec-ready] [data-spindle-mount="message_body_after"] > :has(> .ec-answer){
+ width:100%;min-width:0;box-sizing:border-box
+}
+/* Preserve virtual row heights and the scroll range during keyboard motion. */
+[data-easy-chat] [data-ec-slide]{overflow:clip}
+[data-easy-chat] [data-ec-slide] > [data-virtual-index] > *{
+ translate:0 var(--ec-slide-y,0px)
+}
 [data-easy-input][data-ec-narrow] .ec-row button:not(.ec-model){padding:0;gap:0}
 [data-easy-input][data-ec-narrow] .ec-row .ec-label{display:none}
 [data-easy-input][data-ec-tight] .ec-model svg:first-child{display:none}
@@ -253,6 +278,10 @@ const css = `
  .ec-panel button{min-height:44px}
  .ec-panel{padding:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
  .ec-answer{gap:1px}
+ .ec-answer button{padding-inline:7px;font-size:12.5px;gap:5px}
+ [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"][data-ec-sheet] .ec-answer{
+  padding:32px 7px 8px;border-radius:0 0 17px 17px
+ }
  .ec-row .ec-model{min-height:44px}
  .ec-panel .ec-section{position:sticky;top:-8px;background:var(--ec-bg);z-index:1}
  .ec-panel .ec-section button{min-height:40px}
@@ -330,8 +359,15 @@ function openedTool(area){
 function followKeyboard(view,area,enabled,latest){
  const viewport=window.visualViewport;
  const composer='textarea[name="chat-message"]';
- let session,raf=0,settle=0,release=0;
- const watch=new ResizeObserver(schedule);
+ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+ let session,raf=0,settle=0,release=0,slideFrame=0;
+ // Observe layout before paint as Android may clamp scrollTop in the very
+ // same frame that the WebView grows when the keyboard is dismissed.
+ const watch=new ResizeObserver(()=>{
+  if(!session)return;
+  if(raf)cancelAnimationFrame(raf);
+  adjust();
+ });
  const insets=new MutationObserver(schedule);
  function measure(list){
   const box=list.getBoundingClientRect();
@@ -342,8 +378,60 @@ function followKeyboard(view,area,enabled,latest){
    height:list.clientHeight,screen:viewport?.height||window.innerHeight,
    inset:parseFloat(getComputedStyle(area).bottom)||0};
  }
+ function clearSlide(){
+  cancelAnimationFrame(slideFrame);slideFrame=0;
+  const surface=session?.surface;
+  if(surface){
+   surface.removeAttribute('data-ec-slide');
+   surface.style.removeProperty('--ec-slide-y');
+  }
+  if(session){session.shift=0;session.surface=null}
+ }
+ function drawShift(state,dy){
+  state.shift=Math.round(dy*100)/100;
+  state.surface.style.setProperty('--ec-slide-y',state.shift+'px');
+ }
+ function moveTo(y){
+  const state=session,{list}=state;
+  // First give Lumiverse the real final offset for its virtualized rows.
+  // Interpolate just their visual displacement, never the measured range.
+  if(Math.abs(y-list.scrollTop)>.5)list.scrollTop=y;
+  const dest=list.scrollTop;
+  const delta=dest-state.goal;
+  if(Math.abs(delta)<.5)return;
+  const from=state.shift+delta;
+  state.goal=dest;
+  const surface=list.querySelector('[data-virtual-index]')?.parentElement;
+  if(!surface||surface===list||reduced?.matches||Math.abs(from)<1.5){
+   clearSlide();return;
+  }
+  if(surface!==state.surface){
+   clearSlide();state.surface=surface;surface.setAttribute('data-ec-slide','');
+  }
+  cancelAnimationFrame(slideFrame);
+  drawShift(state,from);
+  const began=performance.now();
+  // One large resize gets a full glide. A keyboard already delivering a
+  // stream of small steps follows faster, starting at the current pixel.
+  const ms=Math.min(235,86+Math.abs(delta)*.52);
+  function tick(now){
+   if(session!==state)return;
+   if(!enabled()||!surface.isConnected||state.id!==latest())return stop();
+   const t=Math.max(0,Math.min(1,(now-began)/ms));
+   const dy=from*(1-t)**3;
+   if(reduced?.matches||Math.abs(dy)<.25||t>=1){
+    clearSlide();
+    if(!state.open&&document.activeElement!==state.field)stop();
+    return;
+   }
+   drawShift(state,dy);
+   slideFrame=requestAnimationFrame(tick);
+  }
+  slideFrame=requestAnimationFrame(tick);
+ }
  function stop(){
   if(!session)return;
+  clearSlide();
   const {list}=session;session=null;
   watch.disconnect();insets.disconnect();
   cancelAnimationFrame(raf);raf=0;clearTimeout(settle);clearTimeout(release);
@@ -362,7 +450,7 @@ function followKeyboard(view,area,enabled,latest){
   stop();
   const base=measure(list);
   if(base.room<60)return;
-  session={list,base,field:e.target,top:list.scrollTop,id:latest(),
+  session={list,base,field:e.target,top:list.scrollTop,id:latest(),goal:list.scrollTop,shift:0,
    tail:list.scrollHeight-list.clientHeight-list.scrollTop<=80,open:false};
   for(const event of ['wheel','touchmove','pointerdown','keydown'])list.addEventListener(event,stop,{capture:true,passive:true});
   watch.observe(list);watch.observe(area);
@@ -405,20 +493,26 @@ function followKeyboard(view,area,enabled,latest){
    const card=cards[cards.length-1];
    const body=card?.dataset.part==='character'&&card.querySelector('[data-component="MessageContent"]');
    if(body?.offsetHeight&&!body.hasAttribute('data-message-streaming')&&!body.querySelector('[data-long-message-toggle][aria-expanded="false"]')){
-    const paragraphs=body.querySelectorAll('[class*="_prose_"] p,[data-message-prose] p');
-    const line=paragraphs[paragraphs.length-1]||body;
+    const blocks=body.querySelectorAll(':is([class*="_prose_"],[data-message-prose]) :is(p,li,blockquote,table,h1,h2,h3,h4,h5,h6)');
+    const line=blocks[blocks.length-1]||body;
     const end=line.getBoundingClientRect().bottom;
-    const target=list.scrollTop+(end-now.edge)/now.scale;
+    const target=list.scrollTop+(end-now.edge)/now.scale-session.shift;
     const trailing=max-target;
-    if(line.offsetHeight&&trailing>Math.min(148,now.room*.47))
-     goal=target+Math.min(24,now.room*.12);
+    if(line.offsetHeight&&trailing>Math.min(148,now.room*.47)){
+     const hasInfo=body.getBoundingClientRect().bottom-end>60&&body.querySelector('pre');
+     // Show the actions too when there is room. Don't jump backwards to
+     // an earlier paragraph during the first small steps of a resize.
+     const actions=card.querySelector('.ec-answer:not([hidden])');
+     const reserve=actions&&!hasInfo&&now.room>=226?128:Math.min(24,now.room*.12);
+     goal=hasInfo?target+reserve:Math.max(top,target+reserve);
+    }
    }
   }
   const y=Math.max(0,Math.min(max,goal));
-  if(Math.abs(y-list.scrollTop)>1)list.scrollTop=y;
+  moveTo(y);
   if(lost<18){
    session.open=false;
-   if(document.activeElement!==field)stop();
+   if(!slideFrame&&document.activeElement!==field)stop();
   }
  }
  function blur(e){
@@ -693,6 +787,7 @@ export function setup(ctx){
   const id=ctx.dom.getMessageId(card);
   if(!id)return;
   const line=tag('div','ec-answer');line.hidden=true;
+  line.setAttribute('role','group');line.setAttribute('aria-label','메시지 작업');
   const orig=()=>card.querySelector(':scope > [class*="_actionsWrap_"],:scope > [data-component="BubbleActions"]');
   const ready=()=>!!orig()&&card.dataset.part==='character'&&card.isConnected;
   function press(which){
@@ -708,25 +803,28 @@ export function setup(ctx){
    for(const entry of replies)entry.collapse();
    if(open){card.setAttribute('data-ec-expanded','');more.setAttribute('aria-expanded','true')}
   },'ec-more',false);
-  more.setAttribute('aria-expanded','false');
+  more.setAttribute('aria-expanded','false');more.title='메시지 도구 · 편집 등';
   line.append(regen,moreText,more);root.append(line);
   const collapse=()=>{card.removeAttribute('data-ec-expanded');more.setAttribute('aria-expanded','false')};
   function refresh(last){
    const input=latestInput(binding);
    const on=active&&!!input&&view.hasAttribute('data-easy-chat')&&!!orig();
    flag(card,'data-ec-ready',on);line.hidden=!on;
+   flag(card,'data-ec-sheet',on&&card.dataset.part==='character'&&
+    !!card.querySelector('[data-component="MessageContent"]')&&!card.querySelector('.lsc-look[data-view="styled"]'));
    if(!on){collapse();return}
    const show=last===id&&ready();
    regen.hidden=!show||!input.action('regen');
    moreText.hidden=!show||!input.action('continue');
-   line.classList.toggle('ec-quiet',regen.hidden&&moreText.hidden);
   }
   const binding={id,view,ready,refresh,collapse};
   replies.add(binding);
   const observer=new MutationObserver(queue);
   observer.observe(card,{childList:true,attributes:true,attributeFilter:['data-part']});
+  const before=card.querySelector('[data-spindle-mount="message_body_before"]');
+  if(before)observer.observe(before,{subtree:true,childList:true,attributes:true,attributeFilter:['data-view']});
   queue();
-  return ()=>{observer.disconnect();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');queue()};
+  return ()=>{observer.disconnect();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');queue()};
  }
  function cleanup(){
   live=false;if(raf)cancelAnimationFrame(raf);
@@ -736,7 +834,7 @@ export function setup(ctx){
  try{
   off.push(ctx.ui.registerDomDecorator({mount:'chat_toolbar',render:mountToolHead}));
   off.push(ctx.ui.registerDomDecorator({mount:'chat_input_tools_left',render:mountComposer}));
-  off.push(ctx.ui.registerDomDecorator({mount:'message_footer',render:mountReply}));
+  off.push(ctx.ui.registerDomDecorator({mount:'message_body_after',render:mountReply}));
   let lastSlash=false;
   if(ctx.composer?.onChange)off.push(ctx.composer.onChange(state=>{
    const slash=/^\s*\//.test(state.text||'');
