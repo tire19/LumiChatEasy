@@ -1,15 +1,26 @@
 // LumiChat · 간편 채팅 | local presentation for Lumiverse 1.3
 // Never sends drafts, edits messages, or changes saved profiles.
 // Proxy buttons only invoke the matching live native control on a user's click.
-// Optional UI for the open Token Cost Receipt dialog. No provider calls or storage.
+// Only remember the selected palette. Never store receipt contents.
 function attachReceiptSkin(ctx){
  const doc=document;
+ const themeKey='lumi_chat_easy:receipt:v1';
+ let dark=false;
+ try{dark=window.localStorage.getItem(themeKey)==='dark'}catch{}
+ function paintMode(){
+  const b=originalHead.mode;
+  root.setAttribute('data-ec-ticket',dark?'dark':'light');
+  b.title=dark?'영수증을 밝게 보기':'영수증을 어둡게 보기';
+  b.setAttribute('aria-label',b.title);
+  b.replaceChildren(icon(dark?'sun':'moon'));
+ }
  let active=true, root=null, unmount=null, originalHead=null;
  const watch=new MutationObserver(refresh);
  const roots=new MutationObserver(findRoot);
  function clear(){
   if(unmount){unmount();unmount=null}
   if(root&&originalHead){
+   originalHead.mode.remove();
    originalHead.node.textContent=originalHead.text;
    if(originalHead.label!=null)root.setAttribute('aria-label',originalHead.label);
    else root.removeAttribute('aria-label');
@@ -33,8 +44,14 @@ function attachReceiptSkin(ctx){
   if(!head||!body||!root.querySelector('.tr-icon-btn[data-act="close"]'))return;
   if(!originalHead){
    if(body.querySelector('.lp-model'))return;
-   originalHead={node:head,text:head.textContent,label:root.getAttribute('aria-label')};
-   head.textContent='토큰 영수증';root.setAttribute('aria-label','토큰 영수증');root.setAttribute('data-ec-ticket','');
+   const mode=makeButton('영수증 테마','',()=>{
+    if(!active||!root||originalHead?.mode!==mode)return;
+    dark=!dark;paintMode();
+    try{window.localStorage.setItem(themeKey,dark?'dark':'light')}catch{}
+   },'tr-icon-btn ec-ticket-mode',false);
+   originalHead={node:head,text:head.textContent,label:root.getAttribute('aria-label'),mode};
+   head.textContent='토큰 영수증';root.setAttribute('aria-label','토큰 영수증');
+   head.after(mode);paintMode();
   }
   if(unmount||!body.querySelector(':scope>.tr-total')||body.querySelector('.lp-model'))return;
   try{unmount=decorateOpenReceipt(ctx,body)}catch{/* Incompatible versions keep their own rows. */}
@@ -161,7 +178,7 @@ const add=(i,symbol,type,label,parent=items)=>{
 }
 
 const css = `
-/* Compact white dialog shared by the receipt, help and settings. */
+/* Compact receipt, help and settings share one local palette. */
 #mari-token-receipt[id][data-ec-ticket]{
  --ink:#302843;--muted:#726887;--divider:#e2dcec;--border:#e4dfeb;--secondary:#f5f3fa;--background:white;
  box-sizing:border-box;color-scheme:light;background:white;color:var(--ink);border:0;border-radius:14px;box-shadow:0 6px 24px #19112f30;
@@ -240,6 +257,70 @@ const css = `
  #mari-token-receipt[id][data-ec-ticket] .lp-row{gap:4px}
 }
 
+#mari-token-receipt[id][data-ec-ticket] .tr-head>span{white-space:nowrap;flex-shrink:0}
+#mari-token-receipt[id][data-ec-ticket] .tr-head button{flex-shrink:0;touch-action:manipulation}
+#mari-token-receipt[id][data-ec-ticket] .ec-ticket-mode svg{width:17px;height:17px;display:block;pointer-events:none}
+@media(max-width:305px){
+ #mari-token-receipt[id][data-ec-ticket] .tr-head{padding-inline:8px 4px;font-size:14px;gap:0}
+ #mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn{width:30px}
+}
+#mari-token-receipt[id][data-ec-ticket=dark]{
+ --ink:#f3efff;--muted:#bbb2d0;--divider:#50465f;--border:#50495f;--secondary:#332d42;
+ --background:#201d2b;--foreground:var(--ink);--card:var(--background);
+ color-scheme:dark;background:var(--background);box-shadow:0 10px 38px #07041370;
+}
+#mari-token-receipt[id][data-ec-ticket=dark] :is(.tr-head,.tr-body){background:var(--background)}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-head .tr-icon-btn{background:transparent;color:#d9ceeb}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-head .ec-ticket-mode{color:#ffdc87}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-head .tr-icon-btn:is(:hover,[aria-pressed=true]){background:#433456;color:#f2e6ff}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body{scrollbar-color:#695c83 transparent}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-model{background:#332d46}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-key{color:#cdbaef}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-label{color:#e4d9f7}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-icon.sky{color:#9fd1ff;background:#25415e}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-icon.rose{color:#ffb5cf;background:#5a3047}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-icon.violet{background:#493559}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-icon.mint{color:#84edd6;background:#22473f}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-icon.blue{color:#b5c9ff;background:#353f66}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-cache{background:#292636}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model)>.tr-total{background:#403255}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-coin{color:var(--ink)}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-gold{color:#ffda69;-webkit-text-stroke:0;text-shadow:none}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-won{color:#e3d8ff}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body :is(.tr-muted,.tr-toggle small,.lp-fx),
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) :is(.tr-muted,.lv-receipt-note){color:var(--muted)}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) :is(.lv-turn-line,details){color:#e1d3f9}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) summary,
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body .tr-help-note{background:#302a40;color:#dfd1f6;border-color:var(--border)}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) summary:after{color:#ceadff}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body .tr-toggle{border-color:var(--border)}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body .tr-warn{color:#ffd191}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body .tr-error{color:#ffa5b7}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) :is(.tr-warn,.tr-tier,.lv-receipt-error){background:#4b3427;color:#ffd69e}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body :is(button,input,select,textarea),
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) :is(select,input,details button){color:var(--ink);border-color:#615378;background:#362f48}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body button:hover,
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body:has(.lp-model) details button:hover{background:#4a3d61}
+#mari-token-receipt[id][data-ec-ticket=dark] .tr-body input[type=checkbox]{accent-color:#c8adff}
+#mari-token-receipt[id][data-ec-ticket=dark] :focus-visible{outline-color:#c8adff}
+
+dialog.ec-regen-dialog{
+ box-sizing:border-box;width:min(338px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;
+ margin:auto;padding:22px 20px 18px;border:1px solid var(--lumiverse-border,#86809950);border-radius:20px;
+ background:var(--lumiverse-bg-opaque,var(--lumiverse-bg-elevated,#24202f));color:var(--lumiverse-text,#faf7ff);
+ box-shadow:0 20px 64px #0d07194d;font:inherit;letter-spacing:-.025em;text-align:left;word-break:keep-all;
+}
+dialog.ec-regen-dialog::backdrop{background:#09061580}
+.ec-regen-dialog h2{font:inherit;font-weight:750;font-size:17px;line-height:1.45;margin:0}
+.ec-regen-dialog p{font:inherit;font-size:14px;line-height:1.58;opacity:.84;margin:9px 0 20px}
+.ec-regen-dialog .ec-decisions{display:flex;gap:9px}
+.ec-regen-dialog button{
+ flex:1;min-height:44px;font:inherit;font-weight:650;font-size:14px;border:0;border-radius:12px;
+ padding:9px;cursor:pointer;touch-action:manipulation;color:inherit;background:color-mix(in srgb,currentColor 9%,transparent)
+}
+.ec-regen-dialog .ec-agree{background:#7951b7;color:#fff}
+.ec-regen-dialog button:focus-visible{outline:2px solid var(--lumiverse-primary,#bf9bf9);outline-offset:2px}
+.ec-regen-dialog button:active{filter:brightness(.9)}
 /* This layout only applies inside mounted chat views. Keep the native
    keyboard insets, visual viewport, scrolling, composer and modal behavior. */
 [data-component="ChatView"][data-easy-chat]{
@@ -528,6 +609,8 @@ const css = `
 }
 `;
 const paths = {
+ moon:'M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z',
+ sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
  check:'m5 12 4 4L19 6',
  plus:'M12 5v14M5 12h14', bolt:'M14 2 4 14h7l-1 8 10-13h-8l2-7Z',
  note:'M6 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 8h4m-4 8h4M10 8h6m-6 4h4',
@@ -775,16 +858,67 @@ export function setup(ctx){
  const latestInput=row=>[...inputs].find(i=>i.view===row.view&&i.area.isConnected&&i.row.isConnected);
  const removeCSS=ctx.dom.addStyle(css);
  const ticket=attachReceiptSkin(ctx);off.push(()=>ticket.dispose());
+ // Both the reply action and the fallback in the tools menu go through
+ // this guard. The native handler deletes the latest reply before generation.
+ let pendingRegen=null;
+ function confirmRegen(input,button,source=null){
+  if(!live||!active||pendingRegen||performance.now()<lock)return;
+  const id=current(),chat=ctx.composer?.getState?.().chatId;
+  const valid=()=>live&&active&&inputs.has(input)&&input.area.isConnected&&
+   input.area.hasAttribute('data-easy-input')&&current()===id&&ctx.composer?.getState?.().chatId===chat&&
+   (!source||(source.id===id&&source.ready()&&replies.has(source)))&&
+   button?.isConnected&&input.action('regen')===button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true';
+  if(!valid())return;
+  const box=tag('dialog','ec-regen-dialog');
+  const title='답변을 재생성할까요?';
+  const desc=source?'현재 답변이 삭제되고 새 답변을 요청합니다. 추가 비용이 들 수 있습니다.':
+   '마지막 AI 답변이 삭제될 수 있습니다. 새 요청에는 추가 비용이 들 수 있습니다.';
+  box.setAttribute('aria-label',title);
+  box.setAttribute('aria-description',desc);
+  const finish=(agree=false)=>{
+   if(pendingRegen?.box!==box)return;
+   pendingRegen=null;
+   if(box.open)box.close();
+   box.remove();
+   if(!agree||performance.now()<lock||!valid())return;
+   lock=performance.now()+700;
+   button.click();
+  };
+  const cancel=makeButton('취소','',()=>finish(),'ec-cancel');
+  cancel.autofocus=true;
+  const yes=makeButton('재생성','',()=>finish(true),'ec-agree');
+  const buttons=tag('div','ec-decisions');buttons.append(cancel,yes);
+  box.append(tag('h2','',title),tag('p','',desc),buttons);
+  box.addEventListener('cancel',e=>{e.preventDefault();finish()});
+  box.addEventListener('close',()=>finish());
+  box.addEventListener('keydown',e=>{
+   e.stopPropagation();
+   if(e.key==='Escape'){e.preventDefault();finish()}
+  });
+  box.addEventListener('click',e=>{
+   if(e.target!==box)return;
+   const r=box.getBoundingClientRect();
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)finish();
+  });
+  pendingRegen={box,input,source,valid,cancel:()=>finish()};
+  try{
+   document.body.append(box);box.showModal();
+   cancel.focus({preventScroll:true});
+  }catch{finish()}
+ }
+ off.push(()=>pendingRegen?.cancel());
  function queue(){
   if(!live||raf)return;
   raf=requestAnimationFrame(()=>{
    raf=0;if(!live)return;
    const last=current();
+   if(pendingRegen&&!pendingRegen.valid())pendingRegen.cancel();
    for(const i of inputs)i.refresh();
    for(const r of replies)r.refresh(last);
   });
  }
  function toggle(on){
+  pendingRegen?.cancel();
   active=on;ticket.set(on);
   for(const i of inputs)i.dismiss();
   for(const r of replies)r.collapse();
@@ -846,6 +980,7 @@ export function setup(ctx){
   }
   function trigger(btn){
    dismiss();
+   if(btn&&btn===action('regen')){confirmRegen(binding,btn);return}
    if(btn?.isConnected&&!btn.disabled)btn.click();
   }
   // Keep the host-owned buttons mounted so the dedicated shortcuts still work.
@@ -1012,6 +1147,7 @@ export function setup(ctx){
   const binding={area,view,row,action,dismiss,refresh,closeTool};
   inputs.add(binding);dimensions();queue();
   return ()=>{
+   if(pendingRegen?.input===binding)pendingRegen.cancel();
    inputs.delete(binding);unwatchKeyboard();observer.disconnect();ro.disconnect();dismiss();
    document.removeEventListener('pointerdown',outside,true);
    document.removeEventListener('keydown',esc,true);
@@ -1038,12 +1174,14 @@ export function setup(ctx){
   const orig=()=>card.querySelector(':scope > [class*="_actionsWrap_"],:scope > [data-component="BubbleActions"]');
   const ready=()=>!!orig()&&card.dataset.part==='character'&&card.isConnected;
   function press(which){
-   if(!active||current()!==id||!ready()||performance.now()<lock)return;
-   const el=latestInput(binding)?.action(which);
+   if(!active||pendingRegen||current()!==id||!ready()||performance.now()<lock)return;
+   const input=latestInput(binding),el=input?.action(which);
    if(!el?.isConnected||el.disabled)return;
+   if(which==='regen'){confirmRegen(input,el,binding);return}
    lock=performance.now()+700;el.click();
   }
   const regen=makeButton('재생성','regen',()=>press('regen'),'ec-regen');
+  regen.setAttribute('aria-haspopup','dialog');
   const moreText=makeButton('계속 쓰기','play',()=>press('continue'),'ec-next');
   const more=makeButton('메시지 도구','more',()=>{
    const open=!card.hasAttribute('data-ec-expanded');
@@ -1071,7 +1209,7 @@ export function setup(ctx){
   const before=card.querySelector('[data-spindle-mount="message_body_before"]');
   if(before)observer.observe(before,{subtree:true,childList:true,attributes:true,attributeFilter:['data-view']});
   queue();
-  return ()=>{observer.disconnect();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');queue()};
+  return ()=>{if(pendingRegen?.source===binding)pendingRegen.cancel();observer.disconnect();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');queue()};
  }
  function cleanup(){
   live=false;if(raf)cancelAnimationFrame(raf);
@@ -1084,6 +1222,7 @@ export function setup(ctx){
   off.push(ctx.ui.registerDomDecorator({mount:'message_body_after',render:mountReply}));
   let lastSlash=false;
   if(ctx.composer?.onChange)off.push(ctx.composer.onChange(state=>{
+   if(pendingRegen&&(!state.mounted||!pendingRegen.valid()))pendingRegen.cancel();
    const slash=/^\s*\//.test(state.text||'');
    if(slash!==lastSlash||!state.mounted){lastSlash=slash;queue()}
   }));
