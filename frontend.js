@@ -641,6 +641,13 @@ function followKeyboard(view,area,enabled,latest){
   if(Math.abs(delta)<.5)return;
   const from=state.shift+delta;
   state.goal=dest;
+  // Follow an IME that already animates its insets frame by frame.
+  // Adding a second easing curve to every step leaves the text behind.
+  const stamp=performance.now();
+  const small=Math.abs(delta)<96;
+  const follow=small&&(!slideFrame||state.stepping&&stamp-state.stamp<85);
+  state.stepping=small;state.stamp=stamp;
+  if(follow){clearSlide();return}
   const surface=list.querySelector('[data-virtual-index]')?.parentElement;
   if(!surface||surface===list||reduced?.matches||Math.abs(from)<1.5){
    clearSlide();return;
@@ -653,7 +660,7 @@ function followKeyboard(view,area,enabled,latest){
   const began=performance.now();
   // One large resize gets a full glide. A keyboard already delivering a
   // stream of small steps follows faster, starting at the current pixel.
-  const ms=Math.min(235,86+Math.abs(delta)*.52);
+  const ms=Math.min(190,74+Math.abs(delta)*.43);
   function tick(now){
    if(session!==state)return;
    if(!enabled()||!surface.isConnected||state.id!==latest())return stop();
@@ -691,7 +698,7 @@ function followKeyboard(view,area,enabled,latest){
   const base=measure(list);
   if(base.room<60)return;
   session={list,base,field:e.target,top:list.scrollTop,id:latest(),goal:list.scrollTop,shift:0,
-   tail:list.scrollHeight-list.clientHeight-list.scrollTop<=80,open:false};
+   tail:list.scrollHeight-list.clientHeight-list.scrollTop<=4,open:false};
   for(const event of ['wheel','touchmove','pointerdown','keydown'])list.addEventListener(event,stop,{capture:true,passive:true});
   watch.observe(list);watch.observe(area);
   insets.observe(area.parentElement,{attributes:true,attributeFilter:['style']});
@@ -724,28 +731,21 @@ function followKeyboard(view,area,enabled,latest){
    session.open=true;
   }
   const max=Math.max(0,list.scrollHeight-list.clientHeight);
-  // Keep the previously visible last line when reading older history.
-  // At the tail prioritize prose if a large footer or code block would
-  // consume the space above the keyboard. Do not change the message itself.
+  // Preserve the position relative to the composer, including the space
+  // occupied by actions, swipes and receipts. Never guess their height.
   let goal=tail?max:top+Math.max(0,lost);
   if(tail&&lost>36){
    const cards=list.querySelectorAll('[data-ec-ready]');
    const card=cards[cards.length-1];
    const body=card?.dataset.part==='character'&&card.querySelector('[data-component="MessageContent"]');
-   if(body?.offsetHeight&&!body.hasAttribute('data-message-streaming')&&!body.querySelector('[data-long-message-toggle][aria-expanded="false"]')){
+   if(body?.offsetHeight&&body.querySelector('pre')&&!body.hasAttribute('data-message-streaming')&&!body.querySelector('[data-long-message-toggle][aria-expanded="false"]')){
     const blocks=body.querySelectorAll(':is([class*="_prose_"],[data-message-prose]) :is(p,li,blockquote,table,h1,h2,h3,h4,h5,h6)');
     const line=blocks[blocks.length-1]||body;
     const end=line.getBoundingClientRect().bottom;
     const target=list.scrollTop+(end-now.edge)/now.scale-session.shift;
-    const trailing=max-target;
-    if(line.offsetHeight&&trailing>Math.min(148,now.room*.47)){
-     const hasInfo=body.getBoundingClientRect().bottom-end>60&&body.querySelector('pre');
-     // Show the actions too when there is room. Don't jump backwards to
-     // an earlier paragraph during the first small steps of a resize.
-     const actions=card.querySelector('.ec-answer:not([hidden])');
-     const reserve=actions&&!hasInfo&&now.room>=226?128:Math.min(24,now.room*.12);
-     goal=hasInfo?target+reserve:Math.max(top,target+reserve);
-    }
+    // For long trailing INFO panels retain a little prose above the keys.
+    if(line.offsetHeight&&body.getBoundingClientRect().bottom-end>60*now.scale&&
+       max-target>Math.max(210,now.room*.72))goal=target+Math.min(24,now.room*.12);
    }
   }
   const y=Math.max(0,Math.min(max,goal));
@@ -818,6 +818,12 @@ export function setup(ctx){
   restore.title='간편 채팅 켜기';restore.setAttribute('aria-label',restore.title);
   const plus=makeButton('도구 더보기','plus',()=>panel.hidden?openPanel():dismiss(),'ec-plus',false);
   const bolt=makeButton('단축어','bolt',()=>trigger(shortcuts()),'ec-bolt');
+  // Leave the Android IME attached while the compact picker is open.
+  const holdComposer=e=>{
+   if(shortcuts()?.hasAttribute('data-lsq-quick')&&document.activeElement===nativeRow.querySelector('textarea[name="chat-message"]'))e.preventDefault();
+  };
+  bolt.addEventListener('pointerdown',holdComposer);
+  bolt.addEventListener('mousedown',holdComposer);
   const note=makeButton('작가 노트','note',()=>subtool('note'),'ec-note');
   const model=makeButton('연결 전환','link',()=>trigger(action('connections')),'ec-model',false);
   const modelText=tag('span','ec-title','연결');
@@ -975,7 +981,7 @@ export function setup(ctx){
    if(!on){dismiss();return}
    const strip=area.querySelector('.lsq.strip');
    const hasSlash=/^\s*\//.test(ctx.composer?.getState?.().text||'');
-   flag(area,'data-easy-slash',hasSlash||!!strip&&!shortcuts());
+   flag(area,'data-easy-slash',(hasSlash&&!shortcuts()?.hasAttribute('data-lsq-quick'))||!!strip&&!shortcuts());
    bolt.hidden=!shortcuts();note.hidden=!action('tools');
    const conn=action('connections');
    model.hidden=!conn;
