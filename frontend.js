@@ -1,7 +1,245 @@
 // LumiChat · 간편 채팅 | local presentation for Lumiverse 1.3
 // Never sends drafts, edits messages, or changes saved profiles.
 // Proxy buttons only invoke the matching live native control on a user's click.
+// Optional UI for the open Token Cost Receipt dialog. No provider calls or storage.
+function attachReceiptSkin(ctx){
+ const doc=document;
+ let active=true, root=null, unmount=null, originalHead=null;
+ const watch=new MutationObserver(refresh);
+ const roots=new MutationObserver(findRoot);
+ function clear(){
+  if(unmount){unmount();unmount=null}
+  if(root&&originalHead){
+   originalHead.node.textContent=originalHead.text;
+   if(originalHead.label!=null)root.setAttribute('aria-label',originalHead.label);
+   else root.removeAttribute('aria-label');
+   root.removeAttribute('data-ec-ticket');
+   originalHead=null;
+  }
+ }
+ function findRoot(){
+  const next=doc.getElementById('mari-token-receipt');
+  if(next===root)return;
+  watch.disconnect();clear();root=next;
+  if(!root)return;
+  watch.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+  refresh();
+ }
+ function refresh(){
+  if(!root||!active)return;
+  if(unmount&&!root.contains(unmount.model)){unmount();unmount=null}
+  if(root.hidden)return;
+  const head=root.querySelector('.tr-head>span'), body=root.querySelector('.tr-body');
+  if(!head||!body||!root.querySelector('.tr-icon-btn[data-act="close"]'))return;
+  if(!originalHead){
+   if(body.querySelector('.lp-model'))return;
+   originalHead={node:head,text:head.textContent,label:root.getAttribute('aria-label')};
+   head.textContent='토큰 영수증';root.setAttribute('aria-label','토큰 영수증');root.setAttribute('data-ec-ticket','');
+  }
+  if(unmount||!body.querySelector(':scope>.tr-total')||body.querySelector('.lp-model'))return;
+  try{unmount=decorateOpenReceipt(ctx,body)}catch{/* Incompatible versions keep their own rows. */}
+ }
+ roots.observe(doc.body,{childList:true});findRoot();
+ return {set(on){active=on;if(on)refresh();else clear()},dispose(){watch.disconnect();roots.disconnect();clear();root=null}};
+}
+function decorateOpenReceipt(ctx,body) {
+ const doc=body.ownerDocument;
+ const title=body.querySelector(':scope>.tr-title'), total=body.querySelector(':scope>.tr-total');
+ const usage=[...body.querySelectorAll(':scope>.tr-usage')],summary=body.querySelector(':scope>details>summary');
+ const exchange=body.querySelector(':scope>.tr-row:not(.tr-usage):not(.tr-total)');
+ const fx=exchange?.nextElementSibling;
+ if (!title||!summary||usage.length!==4||total?.children.length!==2||
+    usage.some((u,i)=>!u.querySelector('.tr-tokens')||!u.querySelector('b')||!u.firstElementChild?.textContent.includes(['입력','읽기','쓰기','출력'][i])))return;
+ const button=doc.querySelector('button[aria-controls="mari-token-receipt"][aria-expanded="true"]');
+ const id=button?.closest('[data-message-id]')?.getAttribute('data-message-id');
+ const selected=id?ctx.messages.getRecent?.(50)?.find(m=>m.id===id):null;
+ const obj=x=>{try{return (typeof x==='string'?JSON.parse(x):x)||{}}catch{return {}}};
+ const extra=obj(selected?.extra);
+ const part=name=>obj(Array.isArray(extra[name+'BySwipe'])?extra[name+'BySwipe'][selected?.swipe_id??0]:extra[name]);
+ const info=part('generationMetrics'), counts=part('usage'),raw=obj(counts.provider_raw);
+ const native=usage.map(u=>({tokens:u.querySelector('.tr-tokens').textContent.trim(),price:u.querySelector('b').textContent.trim()}));
+ const currencyText=total.lastElementChild.textContent.trim();
+ const fullPrice=x=>x.replace(/^USD\s+/,'$').replace(/^CNY\s+/,'CN¥').replace(/(\.\d\d\d*?)0+$/,'$1');
+ const tokText=t=>t.replace(/\s*tok$/,' 토큰');
+ const shownOut=Number(native[3].tokens.replace(/[\s,]|tok/g,''));
+ const inferred=/화면 정보 기반/.test(body.textContent);
+ const modelName=title.textContent;
+ const matches=selected&&info.model&&modelName.endsWith(info.model)&&!inferred;
+ const isGoogle=matches&&['google','google_vertex'].includes(info.provider)&&modelName.startsWith('google · ');
+ const reasoning=isGoogle?counts.total_tokens-counts.prompt_tokens-counts.completion_tokens:
+   raw.completion_tokens_details?.reasoning_tokens??raw.output_tokens_details?.reasoning_tokens??raw.reasoning_tokens;
+ const known=matches&&Number.isSafeInteger(reasoning)&&reasoning>=0&&
+   (isGoogle?reasoning>0&&counts.completion_tokens+reasoning===shownOut:shownOut===counts.completion_tokens&&reasoning<=shownOut);
+ const rate=Number(body.querySelector('[name=output]')?.value);
+ const currency=native[3].price.match(/^(USD|CNY) /)?.[1];
+ const linePrice=v=>currency+' '+v.toFixed(v<.01?6:4);
+ const split=isGoogle&&known&&currency&&Number.isFinite(rate)&&rate>=0&&linePrice(shownOut*rate/1e6)===native[3].price;
+ const g={model:info.model||'',serviceTier:matches?info.serviceTier:''};
+ const n=x=>x.toLocaleString('ko-KR');
+ const el=(cl,text,tag='div')=>{const x=doc.createElement(tag);x.className=cl;if(text!=null)x.textContent=text;return x};
+
+  const icon = (value, color='') => {
+    const a=el('lp-icon '+color,value,'span');a.setAttribute('aria-hidden','true');return a;
+  };
+  const model=el('lp-model');
+  model.append(el('lp-key','✦ 모델'));
+  const tier=String(g.serviceTier||'').toLowerCase();
+  const flex=tier==='flex'||(!tier&&/(?:^|[-_/])flex$/i.test(g.model));
+  const badge=flex?el('lp-badge','⚡ FLEX','span'):null;
+  const size=el('lp-size');
+  const content=typeof selected?.content==='string'?selected.content:(id?ctx.messages.getContent?.(id):null);
+  const count=t=>{let i=0;for(const ch of t)i++;return n(i)+'자'};
+  const sizeVal=el('lp-size-val');
+  if (content!=null) {
+    const plain=content.replace(/^[ \t]*\x60{3}(?:jsx|tsx)[^\n]*\n[\s\S]*?^[ \t]*\x60{3}[ \t]*\r?$/gim,'');
+    if (plain!==content) {
+      const excluded=el('',count(plain)), included=el('',count(content));
+      excluded.append(el('lp-fine',' (JSX 제외)','span'));included.append(el('lp-fine',' (JSX 포함)','span'));
+      sizeVal.append(excluded,included);
+    } else sizeVal.textContent=count(content);
+    sizeVal.title='현재 답변 원문 기준 · 공백과 줄바꿈 포함';
+  } else sizeVal.textContent='미확인';
+  size.append(el('lp-key','📄 글자수'),sizeVal);
+  const items=el('lp-items');
+  const row=(symbol,type,label,tokens,price,parent=items)=>{
+    const r=el('lp-row'),key=el('lp-label'),numbers=el('lp-value');
+    key.append(icon(symbol,type),doc.createTextNode(label));
+    numbers.append(el('lp-token',tokens,'span'));
+    if(price)numbers.append(el('lp-fine',' ('+price+')','span'));
+    r.append(key,numbers);parent.append(r);
+  };
+const add=(i,symbol,type,label,parent=items)=>{
+    const r=native[i];row(symbol,type,label,tokText(r.tokens),r.tokens==='미확인'?null:fullPrice(r.price),parent);
+  };
+  add(0,'→','sky','일반 입력');
+  const cacheBox=el('lp-cache');
+  add(1,'↙','mint','캐시 읽기',cacheBox);
+  add(2,'↗','blue','캐시 쓰기',cacheBox);
+  items.append(cacheBox);
+  if(split){
+   row('→','rose','출력',n(counts.completion_tokens)+' 토큰',fullPrice(linePrice(counts.completion_tokens*rate/1e6)));
+   row('🧠','violet','추론 · 추정',n(reasoning)+' 토큰',fullPrice(linePrice(reasoning*rate/1e6)));
+  }else{
+   add(3,'→','rose','출력');
+   row('🧠','violet',known&&isGoogle?'추론 · 추정':'추론',known?n(reasoning)+' 토큰':'미확인',known&&reasoning>0?'출력에 포함':null);
+  }
+  const sum=el('lp-price');
+  sum.append(el('lp-gold',fullPrice(currencyText),'strong'));
+  const krw=exchange?.querySelector('b')?.textContent;
+  if(krw)sum.append(el('lp-won','('+krw+')','span'));
+  const more=el('lp-raw'),original=el('lp-original',[...total.children].map(i=>i.textContent).join('  '));
+  const basis=currencyText==='—'?'단가 미확인':body.textContent.includes('공식 Standard')?'Standard 프리셋':'설정 단가';
+  const fxNote=el('lp-fx');
+  const fxText=fx?.classList.contains('tr-muted')?fx.textContent.split(' · ')[0]:'';
+  if(fxText&&!/₩0(?:$|[^\d.])/.test(fxText))fxNote.textContent='* '+fxText+' · 기준 환율';
+  const oldSummary=summary.textContent,fieldTitle=el('lp-field-title',oldSummary);
+  const positions=[],amount=[...total.childNodes], coin=el('lp-coin','총','span');
+  const move=(node,parent)=>{
+    const marker=doc.createComment('LumiChat');
+    node.before(marker);positions.push([node,marker]);parent.append(node);
+  };
+  function undo(){
+   if(!body.contains(model))return;
+   total.replaceChildren(...amount);summary.textContent=oldSummary;
+   for(const [node,marker] of positions)marker.replaceWith(node);
+   for(const item of [model,size,items,fxNote,more,fieldTitle])item.remove();
+  }
+  undo.model=model;
+  try{
+   body.prepend(model,size,items);move(title,model);
+   if(badge)model.append(badge);
+   total.replaceChildren(coin,sum);
+   if(fxNote.textContent)total.after(fxNote);
+   for(const u of usage)move(u,more);
+   more.append(original);
+   if(exchange)move(exchange,more);
+   for(const item of [...body.children])if(item.classList.contains('tr-muted'))move(item,more);
+   summary.textContent=basis+' · 상세 내역 및 단가 설정';summary.after(more,fieldTitle);
+   body.scrollTop=0;
+  }catch(err){undo();throw err}
+  return undo;
+}
+
 const css = `
+/* Compact white dialog shared by the receipt, help and settings. */
+#mari-token-receipt[id][data-ec-ticket]{
+ --ink:#302843;--muted:#726887;--divider:#e2dcec;--border:#e4dfeb;--secondary:#f5f3fa;--background:white;
+ box-sizing:border-box;color-scheme:light;background:white;color:var(--ink);border:0;border-radius:14px;box-shadow:0 6px 24px #19112f30;
+ width:min(320px,calc(100vw - 24px));max-height:min(86dvh,680px);font:13px/1.48 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;letter-spacing:-.02em;
+}
+#mari-token-receipt[id][data-ec-ticket] .tr-head{display:flex;align-items:center;padding:7px 8px 6px 14px;border:0;background:white;color:var(--ink);gap:2px;font-size:15px;font-weight:800;letter-spacing:-.045em}
+#mari-token-receipt[id][data-ec-ticket] .tr-head>span{margin-right:auto}
+#mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn{display:grid;place-items:center;padding:0;background:white;color:#5c536d;border:0;border-radius:9px;width:31px;height:31px;font:600 16px/1 system-ui,sans-serif;cursor:pointer}
+#mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn[data-act=close]{font-size:21px;font-weight:400}
+#mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn[data-act=settings]{font-size:18px}
+#mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn:hover,#mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn[aria-pressed=true]{background:#f0ebfb;color:#563a98}
+#mari-token-receipt[id][data-ec-ticket] .tr-body{
+ background:white;color:var(--ink);margin:0;padding:0 13px 12px;border:0;border-radius:0;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;
+ scrollbar-width:thin;scrollbar-color:#cfbce1 transparent;font-variant-numeric:tabular-nums;
+}
+#mari-token-receipt[id][data-ec-ticket] .tr-body *{min-width:0}
+#mari-token-receipt[id][data-ec-ticket] .tr-body .tr-help-note{color:#584a70;background:#f6f4fb;border-color:#e9e4f4}
+#mari-token-receipt[id][data-ec-ticket] .tr-body .tr-toggle{border-color:#e8e4ee}
+#mari-token-receipt[id][data-ec-ticket] .tr-body :is(.tr-muted,.tr-toggle small){color:#6c627e}
+#mari-token-receipt[id][data-ec-ticket] .tr-body .tr-warn{color:#8c541a}
+#mari-token-receipt[id][data-ec-ticket] .tr-body .tr-error{color:#a3334a}
+#mari-token-receipt[id][data-ec-ticket] .tr-body :is(button,input,select,textarea){border-color:#dcd7ea;background:#faf9fd;color:#3f3158}
+#mari-token-receipt[id][data-ec-ticket] .tr-body button:hover{background:#f0ebfb}
+#mari-token-receipt[id][data-ec-ticket] .tr-body input[type=checkbox]{accent-color:#7151ae}
+#mari-token-receipt[id][data-ec-ticket] :is(.lp-model,.lp-row,.lp-size,.lp-cache){display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:12px;font-weight:700}
+#mari-token-receipt[id][data-ec-ticket] .lp-model{padding:7px 9px;background:#f5f2fc;border-radius:9px;min-height:32px}
+#mari-token-receipt[id][data-ec-ticket] .lp-key{color:#79669d;font-weight:800;white-space:nowrap;flex:none}
+#mari-token-receipt[id][data-ec-ticket] .lp-model .tr-title{margin:0 0 0 auto;color:var(--ink);font-size:13px;line-height:1.35;font-weight:800;word-break:normal;overflow-wrap:anywhere;text-align:right}
+#mari-token-receipt[id][data-ec-ticket] .lp-badge{flex:none;white-space:nowrap;border-radius:40px;padding:3px 8px;color:#5f4107;background:#f7c746;font-size:11px;letter-spacing:0;font-weight:900}
+#mari-token-receipt[id][data-ec-ticket] .lp-size{align-items:flex-start;border-bottom:1.5px dashed var(--divider);padding:6px 0 7px}
+#mari-token-receipt[id][data-ec-ticket] .lp-size-val{line-height:1.6;text-align:right}
+#mari-token-receipt[id][data-ec-ticket] .lp-items{display:grid;gap:6px;padding:8px 0 0}
+#mari-token-receipt[id][data-ec-ticket] .lp-label{display:flex;gap:5px;align-items:center;font-weight:800;color:#584b70;flex:none}
+#mari-token-receipt[id][data-ec-ticket] .lp-icon{font:800 16px/1 system-ui,sans-serif;width:20px;height:20px;border-radius:6px;display:inline-grid;place-items:center}
+#mari-token-receipt[id][data-ec-ticket] .lp-icon.sky{color:#3377c0;background:#dcebff}
+#mari-token-receipt[id][data-ec-ticket] .lp-icon.rose{color:#c24f82;background:#fce1ee}
+#mari-token-receipt[id][data-ec-ticket] .lp-icon.violet{font-size:13px;background:#eee1fc}
+#mari-token-receipt[id][data-ec-ticket] .lp-value{text-align:right;line-height:1.6}
+#mari-token-receipt[id][data-ec-ticket] .lp-token{font-weight:750;font-size:12.5px}
+#mari-token-receipt[id][data-ec-ticket] .lp-fine{font-size:11.5px;font-weight:500;color:var(--muted);display:inline-block;margin-left:3px}
+#mari-token-receipt[id][data-ec-ticket] .lp-cache{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:6px;padding:6px 5px;margin:0 -5px;background:#f7f6fc;border-radius:8px}
+#mari-token-receipt[id][data-ec-ticket] .lp-icon.mint{background:#d1eee6;color:#166f61}
+#mari-token-receipt[id][data-ec-ticket] .lp-icon.blue{background:#dce0fc;color:#5454aa}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model)>.tr-total{position:relative;display:flex;align-items:center;gap:6px;justify-content:space-between;border:none;background:#f2ecfd;border-radius:9px;padding:6px 9px;margin:10px 0 5px}
+
+#mari-token-receipt[id][data-ec-ticket] .lp-alt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#mari-token-receipt[id][data-ec-ticket] .lp-coin{font-size:15px;font-weight:900;color:#332746;flex:none;display:inline-flex;align-items:center;gap:6px}
+#mari-token-receipt[id][data-ec-ticket] .lp-coin:before{content:"1";display:inline-grid;place-items:center;width:18px;height:18px;background:linear-gradient(135deg,#fff49f,#ffd750 50%,#e79e25);color:#905007;border:1px solid #d39422;box-shadow:inset 0 0 0 1px #ffef9e,inset 0 0 0 2px #ebb642,0 1px 0 #ac6d16;font:800 12px/1 system-ui,sans-serif;text-shadow:0 1px 0 #fff2be;border-radius:50%}
+#mari-token-receipt[id][data-ec-ticket] .lp-price{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:1px 6px;text-align:right}
+#mari-token-receipt[id][data-ec-ticket] .lp-gold{font:850 21px/1.28 system-ui,sans-serif;letter-spacing:-.055em;color:#f7cb10;-webkit-text-stroke:.65px #a77508;text-shadow:0 1px 0 #bd8720}
+#mari-token-receipt[id][data-ec-ticket] .lp-won{font-size:12px;color:#63527d;letter-spacing:-.035em;font-weight:800}
+#mari-token-receipt[id][data-ec-ticket] .lp-fx{text-align:center;font-size:11px;line-height:1.4;color:#716683;margin:5px 0}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) :is(.tr-warn,.tr-tier,.lv-receipt-error){display:block;color:#824b18;background:#fff1db;border:none;margin:7px 0;padding:7px 9px;border-radius:8px;font-size:11.5px;line-height:1.55}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) .lv-receipt-note{color:#746688;line-height:1.42;font-size:11px;margin:5px 1px;text-align:left}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) .lv-turn-line{font-size:12px;color:#5e427d;font-weight:700;padding-block:4px}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) details{padding:0;border:0;margin:6px 0 0;color:#483e5d}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) summary{padding:7px 9px;background:#f6f4fb;font-weight:700;font-size:11.5px;color:#62517f;cursor:pointer;border-radius:10px;line-height:1.55}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) summary:after{content:"⤢";float:right;color:#8064a0}
+#mari-token-receipt[id][data-ec-ticket] .lp-raw{font-size:11px;border-bottom:1.5px dashed var(--divider);padding:9px 0}
+#mari-token-receipt[id][data-ec-ticket] .lp-raw .tr-usage{grid-template-columns:minmax(0,1.35fr) minmax(0,.95fr) minmax(0,1fr);gap:6px;padding:4px 0}
+#mari-token-receipt[id][data-ec-ticket] .lp-raw .tr-tokens{white-space:normal}
+#mari-token-receipt[id][data-ec-ticket] .lp-raw b{text-align:right}
+#mari-token-receipt[id][data-ec-ticket] .lp-original{font-weight:700;text-align:right}
+#mari-token-receipt[id][data-ec-ticket] .lp-field-title{margin-top:10px;font-weight:700}
+#mari-token-receipt[id][data-ec-ticket] .lp-raw .tr-muted,#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) .tr-muted{color:#76658d;font-size:11px;line-height:1.5;margin:5px 0}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) :is(select,input,details button){font-size:12px;border-radius:7px;color:#423156;border-color:#d9cfe7;background:#f5effb}
+#mari-token-receipt[id][data-ec-ticket] .tr-body:has(.lp-model) details button:hover{background:#e5d6f5}
+#mari-token-receipt[id][data-ec-ticket] :focus-visible{outline:2px solid #9573ce;outline-offset:1px}
+@media(max-width:520px){
+ #mari-token-receipt[id][data-ec-ticket]{margin-inline:auto;max-height:calc(100dvh - 28px - env(safe-area-inset-bottom) - env(safe-area-inset-top))}
+ #mari-token-receipt[id][data-ec-ticket] .tr-head .tr-icon-btn{width:36px;height:36px}
+ #mari-token-receipt[id][data-ec-ticket] .tr-head{padding-block:5px}
+}
+@media(max-width:360px){
+ #mari-token-receipt[id][data-ec-ticket] .tr-body{padding-inline:11px}
+ #mari-token-receipt[id][data-ec-ticket] .lp-row{gap:4px}
+}
+
 /* This layout only applies inside mounted chat views. Keep the native
    keyboard insets, visual viewport, scrolling, composer and modal behavior. */
 [data-component="ChatView"][data-easy-chat]{
@@ -160,7 +398,7 @@ const css = `
  border-color:transparent!important;box-shadow:none!important;
  border-radius:16px!important;gap:0!important;flex-wrap:wrap!important;
 }
-[data-easy-chat] [data-ec-ready][data-part="character"]:not([class*="_hidden_"]):not([class*="_selected_"]):not([class*="_highlight_"]){
+[data-easy-chat] [data-ec-ready]:is([data-part="character"],[data-part="streaming"]):not([class*="_hidden_"]):not([class*="_selected_"]):not([class*="_highlight_"]){
  background:transparent!important;
 }
 [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready]{
@@ -222,7 +460,9 @@ const css = `
 [data-ec-paper="lilac"]{--ec-paper:#f4efff;--ec-ink:#251d37;--ec-note:#685e77;--ec-link:#6241a0}
 [data-ec-paper="night"]{--ec-paper:#142c39;--ec-ink:#f1fbff;--ec-note:#b1c9d3;--ec-link:#8fdef1}
 [data-ec-paper="plain"]{--ec-paper:transparent}
-[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"]{
+/* The first token may be painted before the action decorator is mounted.
+   Both native assistant states own the paper independently of the footer. */
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) :is([data-component="MinimalMessage"],[data-component="BubbleMessage"]):is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"]{
  background:var(--ec-paper)!important;color:var(--ec-ink)!important;
  border-radius:4px 20px 20px 20px;box-sizing:border-box;max-width:100%;min-width:0;
  padding:16px 20px;line-height:1.62!important;
@@ -234,15 +474,15 @@ const css = `
  --lumiverse-fill-strong:color-mix(in srgb,var(--ec-ink) 7%,transparent);
  --lumiverse-border:color-mix(in srgb,var(--ec-ink) 15%,transparent);
 }
-[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"] [class*="_codeBlock_"]{
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) :is([data-component="MinimalMessage"],[data-component="BubbleMessage"]):is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"] [class*="_codeBlock_"]{
  background:#1a2835;--lumiverse-text:#edf5fb;--lumiverse-text-dim:#bdd1dc;--lumiverse-fill-subtle:#ffffff0f
 }
 /* Join the reply and its actions into one surface. Shortcuts can replace
    the native body with an independent design, so leave those cards alone. */
-[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"][data-ec-sheet] [data-component="MessageContent"]{
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-ec-sheet]:is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"]{
  border-bottom-left-radius:0;border-bottom-right-radius:0;padding-bottom:0
 }
-[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"][data-ec-sheet] .ec-answer{
+[data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-ec-sheet]:is([data-part="character"],[data-part="streaming"]) .ec-answer{
  color:var(--ec-note);--ec-text:var(--ec-note);--ec-wash:color-mix(in srgb,var(--ec-ink) 8%,transparent);
  background:var(--ec-paper);border-radius:0 0 20px 20px;box-shadow:0 -1px 0 var(--ec-paper);
  padding:36px 11px 10px;isolation:isolate
@@ -271,7 +511,7 @@ const css = `
  }
  [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready]{padding-inline:7px!important}
  [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready] > [class*="_avatar_"]{left:7px}
- [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"] [data-component="MessageContent"]{
+ [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) :is([data-component="MinimalMessage"],[data-component="BubbleMessage"]):is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"]{
   padding:13px 20px 13px clamp(11px,3.7vw,17px);border-radius:4px 17px 17px 17px
  }
  [data-easy-chat] [data-ec-ready] [data-component="SwipeControls"] button{min-width:40px;min-height:40px}
@@ -279,7 +519,7 @@ const css = `
  .ec-panel{padding:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
  .ec-answer{gap:1px}
  .ec-answer button{padding-inline:7px;font-size:12.5px;gap:5px}
- [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-part="character"][data-ec-sheet] .ec-answer{
+ [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) [data-ec-ready][data-ec-sheet]:is([data-part="character"],[data-part="streaming"]) .ec-answer{
   padding:32px 7px 8px;border-radius:0 0 17px 17px
  }
  .ec-row .ec-model{min-height:44px}
@@ -534,6 +774,7 @@ export function setup(ctx){
  const viewOf=el=>el.closest('[data-component="ChatView"]');
  const latestInput=row=>[...inputs].find(i=>i.view===row.view&&i.area.isConnected&&i.row.isConnected);
  const removeCSS=ctx.dom.addStyle(css);
+ const ticket=attachReceiptSkin(ctx);off.push(()=>ticket.dispose());
  function queue(){
   if(!live||raf)return;
   raf=requestAnimationFrame(()=>{
@@ -544,7 +785,7 @@ export function setup(ctx){
   });
  }
  function toggle(on){
-  active=on;
+  active=on;ticket.set(on);
   for(const i of inputs)i.dismiss();
   for(const r of replies)r.collapse();
   queue();
@@ -810,7 +1051,7 @@ export function setup(ctx){
    const input=latestInput(binding);
    const on=active&&!!input&&view.hasAttribute('data-easy-chat')&&!!orig();
    flag(card,'data-ec-ready',on);line.hidden=!on;
-   flag(card,'data-ec-sheet',on&&card.dataset.part==='character'&&
+   flag(card,'data-ec-sheet',on&&(card.dataset.part==='character'||card.dataset.part==='streaming')&&
     !!card.querySelector('[data-component="MessageContent"]')&&!card.querySelector('.lsc-look[data-view="styled"]'));
    if(!on){collapse();return}
    const show=last===id&&ready();
