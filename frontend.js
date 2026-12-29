@@ -821,7 +821,9 @@ function followKeyboard(view,area,enabled,latest){
  const viewport=window.visualViewport;
  const composer='textarea[name="chat-message"]';
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
- let session,raf=0,settle=0,release=0,slideFrame=0;
+ const gestures=['touchstart','touchmove','pointerdown','wheel','keydown'];
+ const activation=window.PointerEvent?'pointerdown':'touchstart';
+ let session,raf=0,release=0,slideFrame=0;
  // Observe layout before paint as Android may clamp scrollTop in the very
  // same frame that the WebView grows when the keyboard is dismissed.
  const watch=new ResizeObserver(()=>{
@@ -889,7 +891,7 @@ function followKeyboard(view,area,enabled,latest){
    const dy=from*(1-t)**3;
    if(reduced?.matches||Math.abs(dy)<.25||t>=1){
     clearSlide();
-    if(!state.open&&document.activeElement!==state.field)stop();
+    if(!state.open)stop();
     return;
    }
    drawShift(state,dy);
@@ -902,44 +904,65 @@ function followKeyboard(view,area,enabled,latest){
   clearSlide();
   const {list}=session;session=null;
   watch.disconnect();insets.disconnect();
-  cancelAnimationFrame(raf);raf=0;clearTimeout(settle);clearTimeout(release);
+  cancelAnimationFrame(raf);raf=0;clearTimeout(release);
   window.removeEventListener('resize',schedule);
   viewport?.removeEventListener('resize',schedule);
-  viewport?.removeEventListener('scroll',schedule);
-  for(const event of ['wheel','touchmove','pointerdown','keydown'])list.removeEventListener(event,stop,true);
+  for(const event of gestures)list.removeEventListener(event,interrupt,true);
+  list.removeEventListener('scroll',scrolled);
+  window.removeEventListener('pagehide',stop);
+ }
+ // A tap on the history must not throw away a half-finished slide and
+ // reveal its destination in one frame. Keep the visible pixel instead.
+ function interrupt(){
+  if(!session)return;
+  const {list,shift,goal}=session;
+  const interrupted=shift&&Math.abs(list.scrollTop-goal)<=1;
+  stop();
+  if(interrupted)list.scrollTop=goal-shift;
+ }
+ function changedKeyboard(a,b){
+  return Math.max(Math.abs(a.height-b.height),Math.abs(a.screen-b.screen),Math.abs(a.inset-b.inset))>1;
+ }
+ function scrolled(){
+  if(!session)return;
+  const {list,goal,last}=session;
+  if(Math.abs(list.scrollTop-goal)<=1)return;
+  // The WebView can clamp the scroll position before its resize event.
+  // With unchanged keyboard geometry a scroll belongs to the reader.
+  if(!changedKeyboard(last,measure(list)))stop();
  }
  function start(e){
+  if(e.type==='pointerdown'&&(!['touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.button>0))return;
+  if(e.touches&&e.touches.length!==1)return;
   if(!enabled()||!e.target.matches(composer)||e.target.disabled||e.target.readOnly)return;
   const list=area.parentElement.querySelector('[data-component="MessageList"]')||view.querySelector('[data-chat-scroll]');
   if(!list?.clientHeight||Math.abs((viewport?.scale||1)-1)>.02)return;
-  if(session?.list===list&&session.field===e.target){
-   clearTimeout(release);schedule();return;
-  }
+  if(session?.list===list&&session.field===e.target&&session.open&&document.activeElement===e.target)return;
   stop();
+  // Never pull a reader out of history. Only a fresh touch on the bottom
+  // composer at the live tail may arm keyboard following.
   const base=measure(list);
-  if(base.room<60)return;
-  session={list,base,field:e.target,top:list.scrollTop,id:latest(),goal:list.scrollTop,shift:0,
-   tail:list.scrollHeight-list.clientHeight-list.scrollTop<=4,open:false};
-  for(const event of ['wheel','touchmove','pointerdown','keydown'])list.addEventListener(event,stop,{capture:true,passive:true});
+  if(base.room<60||list.scrollHeight-list.clientHeight-list.scrollTop>4)return;
+  session={list,base,last:base,field:e.target,id:latest(),goal:list.scrollTop,shift:0,open:false};
+  for(const event of gestures)list.addEventListener(event,interrupt,{capture:true,passive:true});
+  list.addEventListener('scroll',scrolled,{passive:true});
+  window.addEventListener('pagehide',stop);
   watch.observe(list);watch.observe(area);
   insets.observe(area.parentElement,{attributes:true,attributeFilter:['style']});
   window.addEventListener('resize',schedule);
   viewport?.addEventListener('resize',schedule);
-  viewport?.addEventListener('scroll',schedule);
-  if(e.type==='pointerdown'&&document.activeElement!==e.target)release=setTimeout(stop,1000);
+  // Focus alone (e.g. after sending or closing a menu) never arms a session.
+  release=setTimeout(stop,1200);
   schedule();
  }
  function schedule(){
   if(!session)return;
   if(!raf)raf=requestAnimationFrame(adjust);
-  clearTimeout(settle);
-  // Let the virtualizer measure rows and publish its final input safe zone.
-  settle=setTimeout(()=>{if(session&&!raf)raf=requestAnimationFrame(adjust)},160);
  }
  function adjust(){
   raf=0;
-  if(!session)return;
-  const {list,base,id,tail,top,field}=session;
+  if(!session||session.closing)return;
+  const {list,base,id,field,last}=session;
   if(!enabled()||!list.isConnected||!field.isConnected||id!==latest()||
      Math.abs((viewport?.scale||1)-1)>.02)return stop();
   const now=measure(list);
@@ -949,16 +972,24 @@ function followKeyboard(view,area,enabled,latest){
    // A growing draft or an open tools panel alone isn't a keyboard.
    const changed=Math.max(base.height-now.height,base.screen-now.screen,now.inset-base.inset);
    if(lost<64||changed<48||document.activeElement!==field)return;
+   clearTimeout(release);
    session.open=true;
+  }else{
+   // Changes in message height, toolbar layout, draft growth and scroll
+   // events do not represent an opening or closing keyboard.
+   if(!changedKeyboard(last,now)||Math.abs(last.room-now.room)<1)return;
+   if(document.activeElement!==field&&now.room<=last.room)return stop();
   }
+  session.last=now;
   const max=Math.max(0,list.scrollHeight-list.clientHeight);
   // Preserve the position relative to the composer, including the space
   // occupied by actions, swipes and receipts. Never guess their height.
-  let goal=tail?max:top+Math.max(0,lost);
-  if(tail&&lost>36){
+  let goal=max;
+  if(lost>36){
    const cards=list.querySelectorAll('[data-ec-ready]');
    const card=cards[cards.length-1];
-   const body=card?.dataset.part==='character'&&card.querySelector('[data-component="MessageContent"]');
+   const lastId=card?.closest('[data-message-id]')?.dataset.messageId;
+   const body=card?.dataset.part==='character'&&(!lastId||lastId===id)&&card.querySelector('[data-component="MessageContent"]');
    if(body?.offsetHeight&&body.querySelector('pre')&&!body.hasAttribute('data-message-streaming')&&!body.querySelector('[data-long-message-toggle][aria-expanded="false"]')){
     const blocks=body.querySelectorAll(':is([class*="_prose_"],[data-message-prose]) :is(p,li,blockquote,table,h1,h2,h3,h4,h5,h6)');
     const line=blocks[blocks.length-1]||body;
@@ -972,20 +1003,20 @@ function followKeyboard(view,area,enabled,latest){
   const y=Math.max(0,Math.min(max,goal));
   moveTo(y);
   if(lost<18){
-   session.open=false;
-   if(!slideFrame&&document.activeElement!==field)stop();
+   session.open=false;session.closing=true;
+   if(!slideFrame)stop();
   }
  }
  function blur(e){
-  if(session?.field!==e.target)return;
-  clearTimeout(release);release=setTimeout(stop,800);
+  if(session?.field!==e.target||session.closing)return;
+  if(!session.open)return stop();
+  clearTimeout(release);release=setTimeout(stop,600);
  }
- area.addEventListener('pointerdown',start,true);
- area.addEventListener('focusin',start);
+ area.addEventListener(activation,start,{capture:true,passive:true});
  area.addEventListener('focusout',blur);
  return ()=>{
-  stop();area.removeEventListener('pointerdown',start,true);
-  area.removeEventListener('focusin',start);area.removeEventListener('focusout',blur);
+  stop();area.removeEventListener(activation,start,true);
+  area.removeEventListener('focusout',blur);
  };
 }
 export function setup(ctx){
@@ -1332,9 +1363,18 @@ export function setup(ctx){
   function refresh(last){
    const input=latestInput(binding);
    const on=active&&!!input&&view.hasAttribute('data-easy-chat')&&!!orig();
+   const sheet=on&&(card.dataset.part==='character'||card.dataset.part==='streaming')&&
+    !!card.querySelector('[data-component="MessageContent"]')&&!card.querySelector('.lsc-look[data-view="styled"]');
+   const resized=card.hasAttribute('data-ec-ready')!==on||card.hasAttribute('data-ec-sheet')!==sheet;
    flag(card,'data-ec-ready',on);line.hidden=!on;
-   flag(card,'data-ec-sheet',on&&(card.dataset.part==='character'||card.dataset.part==='streaming')&&
-    !!card.querySelector('[data-component="MessageContent"]')&&!card.querySelector('.lsc-look[data-view="styled"]'));
+   flag(card,'data-ec-sheet',sheet);
+   // Older rows are recycled while scrolling. Tell the native virtualizer
+   // to keep its visible anchor if our layout changes above the reader.
+   if(resized&&card.isConnected&&card.closest('[data-virtual-index]')){
+    card.dispatchEvent(new CustomEvent('lumiverse:message-content-layout',{
+     bubbles:true,detail:{preserveScrollAnchor:true}
+    }));
+   }
    if(!on){collapse();return}
    const show=last===id&&ready();
    regen.hidden=!show||!input.action('regen');
@@ -1342,6 +1382,8 @@ export function setup(ctx){
   }
   const binding={id,view,ready,refresh,collapse};
   replies.add(binding);
+  // Apply the final layout at mount, before the list measures this row.
+  refresh(current());
   const observer=new MutationObserver(queue);
   observer.observe(card,{childList:true,attributes:true,attributeFilter:['data-part']});
   const before=card.querySelector('[data-spindle-mount="message_body_before"]');
