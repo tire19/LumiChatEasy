@@ -842,10 +842,11 @@ function followKeyboard(view,area,enabled,chatKey){
   surface.removeAttribute('data-ec-slide');
  }
  // If Android supplies the actual keyboard frames we use them directly.
- // For one abrupt resize the compositor moves the text and field together.
+ // The host already positions the composer above the IME. Only ease message
+ // rows on abrupt resizes so the field is usable on the first new frame.
  // No per-frame writes to the scroll position or inherited CSS variables.
  function slide(list,delta){
-  if(!delta||reduced?.matches||typeof area.animate!=='function')return;
+  if(!delta||reduced?.matches)return;
   let from=delta;
   if(motion){
    if(Math.abs(delta)<85&&Math.sign(delta)===Math.sign(motion.from))return;
@@ -856,8 +857,8 @@ function followKeyboard(view,area,enabled,chatKey){
   if(Math.abs(from)<4)return;
   const surface=list.querySelector('[data-virtual-index]')?.parentElement;
   if(!surface||surface===list)return;
-  const nodes=[area,...surface.querySelectorAll(':scope > [data-virtual-index] > :not([data-spindle-mount])')];
-  if(nodes.length<2)return;
+  const nodes=surface.querySelectorAll(':scope > [data-virtual-index] > :not([data-spindle-mount])');
+  if(!nodes.length||typeof nodes[0].animate!=='function')return;
   const animations=[];
   const state=motion={surface,animations,from};
   surface.setAttribute('data-ec-slide','');
@@ -870,7 +871,9 @@ function followKeyboard(view,area,enabled,chatKey){
     const a=node.animate(frames,timing);
     animations.push(a);a.pause();a.currentTime=0;
    }
-   animations[0].onfinish=()=>{if(motion===state)finishMotion()};
+   const done=()=>{if(motion===state)finishMotion()};
+   animations[0].onfinish=done;
+   animations[0].oncancel=done;
    state.begin=requestAnimationFrame(()=>{
     if(motion!==state)return;
     state.begin=0;
