@@ -939,11 +939,13 @@ function followKeyboard(view,area,enabled,latest){
   if(!list?.clientHeight||Math.abs((viewport?.scale||1)-1)>.02)return;
   if(session?.list===list&&session.field===e.target&&session.open&&document.activeElement===e.target)return;
   stop();
-  // Never pull a reader out of history. Only a fresh touch on the bottom
-  // composer at the live tail may arm keyboard following.
+  // A direct composer tap works at ANY scroll position. Remember the line
+  // above the field so a keyboard can lift it without jumping to the tail.
   const base=measure(list);
-  if(base.room<60||list.scrollHeight-list.clientHeight-list.scrollTop>4)return;
-  session={list,base,last:base,field:e.target,id:latest(),goal:list.scrollTop,shift:0,open:false};
+  if(base.room<60)return;
+  const top=list.scrollTop,range=list.scrollHeight-list.clientHeight;
+  session={list,base,last:base,field:e.target,id:latest(),top,tail:range-top<=4,
+   goal:top,shift:0,open:false};
   for(const event of gestures)list.addEventListener(event,interrupt,{capture:true,passive:true});
   list.addEventListener('scroll',scrolled,{passive:true});
   window.addEventListener('pagehide',stop);
@@ -959,15 +961,20 @@ function followKeyboard(view,area,enabled,latest){
   if(!session)return;
   if(!raf)raf=requestAnimationFrame(adjust);
  }
+ function focused(e){
+  // Some WebViews resize before focus arrives. Focus by itself cannot start a lift.
+  if(session?.field===e.target&&!session.open)schedule();
+ }
  function adjust(){
   raf=0;
   if(!session||session.closing)return;
-  const {list,base,id,field,last}=session;
+  const {list,base,id,field,last,top,tail}=session;
   if(!enabled()||!list.isConnected||!field.isConnected||id!==latest()||
      Math.abs((viewport?.scale||1)-1)>.02)return stop();
   const now=measure(list);
   if(Math.abs(now.width-base.width)>40||now.room<22)return stop();
   const lost=base.room-now.room;
+  const max=Math.max(0,list.scrollHeight-list.clientHeight);
   if(!session.open){
    // A growing draft or an open tools panel alone isn't a keyboard.
    const changed=Math.max(base.height-now.height,base.screen-now.screen,now.inset-base.inset);
@@ -977,15 +984,23 @@ function followKeyboard(view,area,enabled,latest){
   }else{
    // Changes in message height, toolbar layout, draft growth and scroll
    // events do not represent an opening or closing keyboard.
-   if(!changedKeyboard(last,now)||Math.abs(last.room-now.room)<1)return;
+   if(!changedKeyboard(last,now)||Math.abs(last.room-now.room)<1){
+    // Overlay keyboards can publish their scroll padding one frame later.
+    // Finish only the missing distance, bounded by the original tap.
+    if(session.pending&&performance.now()<session.pending.until&&max>session.goal){
+     const target=session.pending.y;
+     moveTo(Math.min(max,target));
+     if(max>=target)session.pending=null;
+    }
+    return;
+   }
    if(document.activeElement!==field&&now.room<=last.room)return stop();
   }
   session.last=now;
-  const max=Math.max(0,list.scrollHeight-list.clientHeight);
-  // Preserve the position relative to the composer, including the space
-  // occupied by actions, swipes and receipts. Never guess their height.
-  let goal=max;
-  if(lost>36){
+  // Use the total loss from the original tap, not the last scroll offset.
+  // Only the live tail has a "last answer" or trailing INFO to align.
+  let goal=tail?max:top+Math.max(0,lost);
+  if(tail&&lost>36){
    const cards=list.querySelectorAll('[data-ec-ready]');
    const card=cards[cards.length-1];
    const lastId=card?.closest('[data-message-id]')?.dataset.messageId;
@@ -1000,6 +1015,9 @@ function followKeyboard(view,area,enabled,latest){
        max-target>Math.max(210,now.room*.72))goal=target+Math.min(24,now.room*.12);
    }
   }
+  const expected=top+lost;
+  session.pending=lost>36&&goal>=max&&expected>max+1&&now.height===base.height
+    ?{y:expected,until:performance.now()+300}:null;
   const y=Math.max(0,Math.min(max,goal));
   moveTo(y);
   if(lost<18){
@@ -1013,9 +1031,11 @@ function followKeyboard(view,area,enabled,latest){
   clearTimeout(release);release=setTimeout(stop,600);
  }
  area.addEventListener(activation,start,{capture:true,passive:true});
+ area.addEventListener('focusin',focused);
  area.addEventListener('focusout',blur);
  return ()=>{
   stop();area.removeEventListener(activation,start,true);
+  area.removeEventListener('focusin',focused);
   area.removeEventListener('focusout',blur);
  };
 }
