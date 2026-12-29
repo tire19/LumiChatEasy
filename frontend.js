@@ -714,9 +714,6 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 }
 /* Preserve virtual row heights and the scroll range during keyboard motion. */
 [data-easy-chat] [data-ec-slide]{overflow:clip}
-[data-easy-chat] [data-ec-slide] > [data-virtual-index] > *{
- translate:0 var(--ec-slide-y,0px);will-change:translate
-}
 [data-easy-input][data-ec-narrow] .ec-row button:not(.ec-model){padding:0;gap:0}
 [data-easy-input][data-ec-narrow] .ec-row .ec-label{display:none}
 [data-easy-input][data-ec-tight] .ec-model svg:first-child{display:none}
@@ -815,290 +812,185 @@ function openedTool(area){
  }
  return null;
 }
-// The Android WebView shrinks the list itself. Other hosts only move the
-// composer. Measure the readable height once, without adding a second inset.
-function followKeyboard(view,area,enabled,latest){
+// Keep the conversation aligned with the lower edge of the readable area.
+// A fresh composer press arms the keyboard. Reading messages never arms it.
+function followKeyboard(view,area,enabled,chatKey){
  const viewport=window.visualViewport;
- const composer='textarea[name="chat-message"]';
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
- const gestures=['touchstart','touchmove','pointerdown','pointermove','touchend','touchcancel','pointerup','pointercancel','wheel','keydown'];
+ const fieldSelector='textarea[name="chat-message"]';
  const activation=window.PointerEvent?'pointerdown':'touchstart';
- let session,raf=0,release=0,slideFrame=0,probe=0;
- // Observe layout before paint as Android may clamp scrollTop in the very
- // same frame that the WebView grows when the keyboard is dismissed.
+ const mobile=()=>document.documentElement.matches('[data-platform="android"],[data-tauri-mobile],[data-ios-pwa]')||
+  window.matchMedia?.('(any-pointer: coarse)')?.matches||/Android|iPhone|iPad/i.test(navigator.userAgent);
+ let session=null,raf=0,deadline=0,probe=0,motion=null;
  const watch=new ResizeObserver(()=>{
   if(!session)return;
-  if(raf)cancelAnimationFrame(raf);
-  adjust();
+  cancelAnimationFrame(raf);adjust();
  });
  const insets=new MutationObserver(schedule);
- function measure(list){
+ function read(list){
   const box=list.getBoundingClientRect();
   const scale=box.height/list.clientHeight||1;
-  const edge=Math.min(box.bottom,area.getBoundingClientRect().top,
-    viewport?viewport.offsetTop+viewport.height:window.innerHeight);
-  return {scale,edge,room:(edge-box.top)/scale,width:list.clientWidth,
-   height:list.clientHeight,screen:viewport?.height||window.innerHeight,
-   inset:parseFloat(getComputedStyle(area).bottom)||0};
+  return {height:list.clientHeight,width:list.clientWidth,screen:viewport?.height||window.innerHeight,
+   inset:parseFloat(getComputedStyle(area).bottom)||0,scale};
  }
- function clearSlide(){
-  cancelAnimationFrame(slideFrame);slideFrame=0;
-  const surface=session?.surface;
-  if(surface){
-   surface.removeAttribute('data-ec-slide');
-   surface.style.removeProperty('--ec-slide-y');
-  }
-  if(session){session.shift=0;session.speed=0;session.surface=null}
+ function finishMotion(){
+  if(!motion)return;
+  const {animations,surface,begin}=motion;
+  motion=null;
+  if(begin)cancelAnimationFrame(begin);
+  for(const a of animations)a.cancel();
+  surface.removeAttribute('data-ec-slide');
  }
- function drawShift(state,dy){
-  state.shift=dy;
-  state.surface.style.setProperty('--ec-slide-y',dy.toFixed(2)+'px');
- }
- // Scroll to the real offset once for the virtualizer. Ease only the visible
- // pixels. An exact, critically damped step is stable at 60/90/120 Hz.
- function tick(now){
-  slideFrame=0;
-  const s=session;
-  if(!s?.surface)return;
-  if(!enabled()||!s.surface.isConnected||s.id!==latest())return stop();
-  // Do not spend the opening acceleration in a stalled WebView resize.
-  const dt=Math.min(s.speed===0?1/60:1/36,Math.max(0,(now-s.frameTime)/1000));
-  s.frameTime=Math.max(now,s.frameTime);
-  const k=s.rate,decay=Math.exp(-k*dt);
-  const c=s.speed+k*s.shift;
-  const y=(s.shift+c*dt)*decay;
-  s.speed=(s.speed-k*c*dt)*decay;
-  if(reduced?.matches||Math.abs(y)<.35){
-   clearSlide();
-   if(s.closing)stop();
-   return;
-  }
-  drawShift(s,y);
-  slideFrame=requestAnimationFrame(tick);
- }
- function moveTo(y){
-  const s=session,{list}=s;
-  if(Math.abs(y-list.scrollTop)>.5)list.scrollTop=y;
-  const dest=list.scrollTop,delta=dest-s.goal;
-  if(Math.abs(delta)<.5)return;
-  const from=s.shift+delta;
-  s.goal=dest;
+ // If Android supplies the actual keyboard frames we use them directly.
+ // For one abrupt resize the compositor moves the text and field together.
+ // No per-frame writes to the scroll position or inherited CSS variables.
+ function slide(list,delta){
+  if(!delta||reduced?.matches||typeof area.animate!=='function')return;
+  let from=delta;
+  if(motion){
+   if(Math.abs(delta)<85&&Math.sign(delta)===Math.sign(motion.from))return;
+   const p=motion.animations[0].effect?.getComputedTiming().progress??1;
+   from+=motion.from*(1-p);
+   finishMotion();
+  }else if(Math.abs(delta)<85)return;
+  if(Math.abs(from)<4)return;
   const surface=list.querySelector('[data-virtual-index]')?.parentElement;
-  if(!surface||surface===list||reduced?.matches||Math.abs(from)<.5){
-   clearSlide();return;
-  }
-  if(surface!==s.surface){
-   clearSlide();s.surface=surface;surface.setAttribute('data-ec-slide','');
-  }
-  // Keep velocity for moving Android insets instead of restarting an easing
-  // curve for each step. A reversal brakes at the current visible line.
-  const now=performance.now();
-  const tracking=Math.abs(delta)<80&&Math.abs(from)<145&&now-s.stamp<80;
-  s.stamp=now;
-  s.rate=tracking?52:Math.abs(from)<85?36:27;
-  const limit=s.rate*Math.abs(from);
-  s.speed=s.speed*from>0?0:Math.max(-limit,Math.min(limit,s.speed));
-  drawShift(s,from);
-  if(!slideFrame){
-   s.frameTime=now;
-   slideFrame=requestAnimationFrame(tick);
-  }
+  if(!surface||surface===list)return;
+  const nodes=[area,...surface.querySelectorAll(':scope > [data-virtual-index] > :not([data-spindle-mount])')];
+  if(nodes.length<2)return;
+  const animations=[];
+  const state=motion={surface,animations,from};
+  surface.setAttribute('data-ec-slide','');
+  const frames=[{translate:'0 '+from+'px'},{translate:'0 0px'}];
+  const timing={duration:Math.min(235,155+Math.abs(from)*.23),easing:'cubic-bezier(.24,.08,.22,1)',fill:'both'};
+  try{
+   // The IME resize can block a frame. Start on the first new paint so
+   // that this pause does not consume the entire animation on a busy phone.
+   for(const node of nodes){
+    const a=node.animate(frames,timing);
+    animations.push(a);a.pause();a.currentTime=0;
+   }
+   animations[0].onfinish=()=>{if(motion===state)finishMotion()};
+   state.begin=requestAnimationFrame(()=>{
+    if(motion!==state)return;
+    state.begin=0;
+    for(const a of animations)a.play();
+   });
+  }catch{finishMotion()}
  }
-
- function stop(){
+ function detach(){
   if(!session)return;
-  clearSlide();
-  const {list}=session;session=null;
+  const list=session.list;session=null;
+  clearTimeout(deadline);clearTimeout(probe);cancelAnimationFrame(raf);raf=0;
   watch.disconnect();insets.disconnect();
-  cancelAnimationFrame(raf);raf=0;clearTimeout(release);clearTimeout(probe);
+  list.removeEventListener('scroll',scrolled);
+  list.removeEventListener('touchstart',reading,true);
+  list.removeEventListener('pointerdown',reading,true);
   window.removeEventListener('resize',schedule);
   viewport?.removeEventListener('resize',schedule);
-  for(const event of gestures)list.removeEventListener(event,gesture,true);
-  list.removeEventListener('scroll',scrolled);
+  window.removeEventListener('lumiverse:keyboard-viewport',schedule);
   window.removeEventListener('pagehide',stop);
  }
- // A tap on the conversation often dismisses the keyboard. Only a drag,
- // wheel, navigation key or actual scroll hands positioning to the reader.
- function gesture(e){
-  if(!session)return;
-  const point=e.touches?.[0]||e;
-  switch(e.type){
-   case 'pointerdown':case 'touchstart':
-    if(!session.open&&!session.closing)return stop();
-    if(e.touches?.length>1)return interrupt();
-    session.touched=true;
-    session.finger=point.clientY;
-    return;
-   case 'touchend':case 'touchcancel':case 'pointerup':case 'pointercancel':
-    session.finger=null;return;
-   case 'pointermove':
-    if(session.finger==null)return;
-   case 'touchmove':
-    if(session.finger!=null&&Math.abs(point.clientY-session.finger)<6)return;
-    break;
-   case 'keydown':
-    if(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))return;
-  }
-  interrupt();
+ function stop(){detach();finishMotion()}
+ function reading(){
+  if(session&&!session.open)stop();
  }
- // Preserve the visible pixel even if a drag starts halfway through a slide.
- function interrupt(){
-  if(!session)return;
-  const {list,shift,goal}=session;
-  const interrupted=shift&&Math.abs(list.scrollTop-goal)<=1;
-  stop();
-  if(interrupted)list.scrollTop=goal-shift;
- }
- function changedKeyboard(a,b){
-  return Math.max(Math.abs(a.height-b.height),Math.abs(a.screen-b.screen),Math.abs(a.inset-b.inset))>1;
+ // Rebase after an actual scroll, including momentum. Never write scrollTop
+ // from a scroll handler. The OS may clamp to the end before resize fires.
+ function rebase(s,max){
+  const current=s.list.scrollTop;
+  if(Math.abs(current-s.goal)<=1)return;
+  const clamp=Math.abs(current-max)<=1&&max!==s.max&&
+    (s.goal>max||Math.abs(s.goal-s.max)<=1);
+  if(clamp)return;
+  s.origin=current-s.lift;s.goal=current;s.max=max;s.pending=0;
  }
  function scrolled(){
   if(!session)return;
-  const {list,goal,last}=session;
-  if(Math.abs(list.scrollTop-goal)<=1)return;
-  // The WebView can clamp the scroll position before its resize event.
-  // With unchanged keyboard geometry a scroll belongs to the reader.
-  if(!changedKeyboard(last,measure(list)))stop();
+  const {list}=session;
+  rebase(session,Math.max(0,list.scrollHeight-list.clientHeight));
  }
  function start(e){
-  if(e.type==='pointerdown'&&(!['touch','pen'].includes(e.pointerType)||e.isPrimary===false||e.button>0))return;
+  if(!enabled()||!e.target.matches(fieldSelector)||e.target.disabled||e.target.readOnly)return;
   if(e.touches&&e.touches.length!==1)return;
-  if(!enabled()||!e.target.matches(composer)||e.target.disabled||e.target.readOnly)return;
+  // Phone Link delivers a mouse press to the Android WebView.
+  if(e.type==='pointerdown'&&(e.isPrimary===false||e.button>0||
+     (!['touch','pen'].includes(e.pointerType)&&!mobile())))return;
   const list=area.parentElement.querySelector('[data-component="MessageList"]')||view.querySelector('[data-chat-scroll]');
   if(!list?.clientHeight||Math.abs((viewport?.scale||1)-1)>.02)return;
-  if(session?.list===list&&session.field===e.target){
-   if(session.open)return;
-   if(session.closing){
-    // Reopen from the on-screen position without finishing the return first.
-    session.closing=false;
-    clearTimeout(release);release=setTimeout(stop,1400);
-    schedule();return;
-   }
-  }
-  stop();
-  // A direct composer tap works at ANY scroll position. Remember the line
-  // above the field so a keyboard can lift it without jumping to the tail.
-  const base=measure(list);
-  if(base.room<60)return;
-  const top=list.scrollTop,range=list.scrollHeight-list.clientHeight;
-  session={list,base,last:base,field:e.target,id:latest(),top,tail:range-top<=4,
-   goal:top,shift:0,speed:0,open:false,closing:false,peak:0,stamp:-Infinity};
-  for(const event of gestures)list.addEventListener(event,gesture,{capture:true,passive:true});
+  if(session?.list===list&&session.field===e.target&&session.open)return;
+  detach();
+  const base=read(list);
+  session={list,field:e.target,key:chatKey(),base,origin:list.scrollTop,goal:list.scrollTop,
+   max:Math.max(0,list.scrollHeight-list.clientHeight),lift:0,pending:0,open:false,resized:false};
   list.addEventListener('scroll',scrolled,{passive:true});
-  window.addEventListener('pagehide',stop);
+  list.addEventListener('touchstart',reading,{passive:true,capture:true});
+  list.addEventListener('pointerdown',reading,{passive:true,capture:true});
   watch.observe(list);watch.observe(area);
   insets.observe(area.parentElement,{attributes:true,attributeFilter:['style']});
   window.addEventListener('resize',schedule);
   viewport?.addEventListener('resize',schedule);
-  // Focus alone (e.g. after sending or closing a menu) never arms a session.
-  release=setTimeout(stop,1200);
+  window.addEventListener('lumiverse:keyboard-viewport',schedule);
+  window.addEventListener('pagehide',stop);
+  deadline=setTimeout(stop,1500);
   schedule();
  }
  function schedule(){
-  if(!session)return;
-  if(!raf)raf=requestAnimationFrame(adjust);
- }
- function focused(e){
-  // Some WebViews resize before focus arrives. Focus by itself cannot start a lift.
-  if(session?.field===e.target&&!session.open)schedule();
+  if(session&&!raf)raf=requestAnimationFrame(adjust);
  }
  function adjust(){
   raf=0;
-  if(!session||session.closing)return;
-  const {list,base,id,field,last,top,tail}=session;
-  if(!enabled()||!list.isConnected||!field.isConnected||id!==latest()||
+  const s=session;
+  if(!s)return;
+  const {list,base,field}=s;
+  if(!enabled()||!list.isConnected||!field.isConnected||s.key!==chatKey()||
      Math.abs((viewport?.scale||1)-1)>.02)return stop();
-  const now=measure(list);
-  if(Math.abs(now.width-base.width)>40||now.room<22)return stop();
-  const lost=base.room-now.room;
-  // The draft can grow and stay tall after the keyboard is fully closed.
-  // Detect dismissal from viewport/IME geometry independently of the draft.
-  const lift=Math.max(base.height-now.height,base.screen-now.screen,now.inset-base.inset);
-  // A resizing WebView can restore the list before visualViewport catches up.
-  if(base.height-now.height>=48)session.resized=true;
-  const returned=lift<=16||(session.resized&&base.height-now.height<=8)||
-   (document.activeElement!==field&&lift<=Math.min(48,session.peak*.16));
+  const now=read(list);
+  if(Math.abs(now.width-base.width)>40||!now.height)return stop();
+  const resized=base.height-now.height;
+  const screen=(base.screen-now.screen)/base.scale;
+  const inset=now.inset-base.inset;
+  // A resizing WebView already paid the full keyboard height. Never add
+  // visualViewport shrink or application padding on top of that.
+  if(resized>2)s.resized=true;
+  let lift=Math.max(0,s.resized?resized:inset>2?inset:screen);
+  if(!s.open){
+   if(document.activeElement!==field||lift<(mobile()?3:48))return;
+   s.open=true;clearTimeout(deadline);
+  }
   const max=Math.max(0,list.scrollHeight-list.clientHeight);
-  // The scroll event from a finger can arrive after the next resize. Give
-  // the reader priority, except for the WebView clamping to a new bottom.
-  if(session.touched&&Math.abs(list.scrollTop-session.goal)>1&&
-     !(Math.abs(max-list.scrollTop)<=1&&(max<session.goal||tail)))return stop();
-  if(!session.open){
-   // A growing draft or an open tools panel alone isn't a keyboard.
-   if(lost<48||lift<48||document.activeElement!==field)return;
-   clearTimeout(release);
-   session.open=true;
-  }else{
-   // Changes in message height, toolbar layout, draft growth and scroll
-   // events do not represent an opening or closing keyboard.
-   if(!returned&&(!changedKeyboard(last,now)||Math.abs(last.room-now.room)<1)){
-    // Overlay keyboards can publish their scroll padding one frame later.
-    // Finish only the missing distance, bounded by the original tap.
-    if(session.pending&&performance.now()<session.pending.until&&max>session.goal){
-     const target=session.pending.y;
-     moveTo(Math.min(max,target));
-     if(max>=target)session.pending=null;
-    }
-    return;
-   }
-  }
-  session.last=now;
-  session.peak=Math.max(session.peak,lift);
-  // Return to the exact pre-tap offset even when the safe zone is one
-  // frame late or the system bar leaves a few pixels behind. No second
-  // jump to the end of the chat. A genuine drag has already cancelled us.
-  if(returned||lost<=4){
-   session.pending=null;session.open=false;session.closing=true;
-   moveTo(Math.min(max,top));
-   if(!slideFrame)stop();
-   return;
-  }
-  // Use the total loss from the original tap, not the last scroll offset.
-  // Only the live tail has a "last answer" or trailing INFO to align.
-  let goal=tail?max:top+Math.max(0,lost);
-  if(tail&&lost>36){
-   const cards=list.querySelectorAll('[data-ec-ready]');
-   const card=cards[cards.length-1];
-   const lastId=card?.closest('[data-message-id]')?.dataset.messageId;
-   const body=card?.dataset.part==='character'&&(!lastId||lastId===id)&&card.querySelector('[data-component="MessageContent"]');
-   if(body?.offsetHeight&&body.querySelector('pre')&&!body.hasAttribute('data-message-streaming')&&!body.querySelector('[data-long-message-toggle][aria-expanded="false"]')){
-    const blocks=body.querySelectorAll(':is([class*="_prose_"],[data-message-prose]) :is(p,li,blockquote,table,h1,h2,h3,h4,h5,h6)');
-    const line=blocks[blocks.length-1]||body;
-    const end=line.getBoundingClientRect().bottom;
-    const target=list.scrollTop+(end-now.edge)/now.scale-session.shift;
-    // For long trailing INFO panels retain a little prose above the keys.
-    if(line.offsetHeight&&body.getBoundingClientRect().bottom-end>60*now.scale&&
-       max-target>Math.max(210,now.room*.72))goal=target+Math.min(24,now.room*.12);
-   }
-  }
-  const expected=top+lost;
-  session.pending=lost>36&&goal>=max&&expected>max+1&&now.height===base.height
-    ?{y:expected,until:performance.now()+300}:null;
-  const y=Math.max(0,Math.min(max,goal));
-  moveTo(y);
+  rebase(s,max);
+  if(lift<=2||(!s.resized&&screen<=2&&inset<=2))lift=0;
+  const delta=lift-s.lift;
+  if(Math.abs(delta)<.5&&lift>0&&!(s.pending>performance.now()&&max>s.max))return;
+  const target=s.origin+lift;
+  const y=Math.max(0,Math.min(max,target));
+  const prev=s.goal;
+  if(Math.abs(list.scrollTop-y)>.5)list.scrollTop=y;
+  s.goal=list.scrollTop;s.max=max;s.lift=lift;
+  s.pending=target>max+1&&!s.resized?performance.now()+300:0;
+  if(Math.abs(s.goal-prev)>.5)slide(list,s.goal-prev);
+  if(!lift)detach();
  }
  function blur(e){
-  if(session?.field!==e.target||session.closing)return;
+  if(session?.field!==e.target)return;
   if(!session.open)return stop();
-  // Android can blur first and deliver resize much later. Keep the return
-  // anchor until geometry actually recovers. Do not scroll on blur alone.
+  // A tap, Back and a delayed IME dismissal need the same geometry check.
+  const state=session;let n=0;
   clearTimeout(probe);
-  let n=0;
-  const state=session;
   function check(){
-   if(state!==session||state.closing)return;
+   if(state!==session)return;
    schedule();
    if(n<4)probe=setTimeout(check,[80,165,320,550][n++]);
   }
   check();
  }
  area.addEventListener(activation,start,{capture:true,passive:true});
- area.addEventListener('focusin',focused);
+ area.addEventListener('focusin',schedule);
  area.addEventListener('focusout',blur);
  return ()=>{
   stop();area.removeEventListener(activation,start,true);
-  area.removeEventListener('focusin',focused);
-  area.removeEventListener('focusout',blur);
+  area.removeEventListener('focusin',schedule);area.removeEventListener('focusout',blur);
  };
 }
 export function setup(ctx){
@@ -1393,7 +1285,7 @@ export function setup(ctx){
   });
   observer.observe(area,{subtree:true,childList:true,attributes:true,attributeFilter:['title','disabled','data-composer-action','class']});
   const ro=new ResizeObserver(dimensions);ro.observe(nativeRow);ro.observe(area);
-  const unwatchKeyboard=followKeyboard(view,area,()=>live&&active&&area.hasAttribute('data-easy-input'),current);
+  const unwatchKeyboard=followKeyboard(view,area,()=>live&&active&&area.hasAttribute('data-easy-input'),()=>ctx.composer?.getState?.()?.chatId||current());
   window.visualViewport?.addEventListener('resize',dimensions);
   const binding={area,view,row,action,dismiss,refresh,closeTool};
   inputs.add(binding);dimensions();queue();
