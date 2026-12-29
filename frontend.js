@@ -715,7 +715,7 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 /* Preserve virtual row heights and the scroll range during keyboard motion. */
 [data-easy-chat] [data-ec-slide]{overflow:clip}
 [data-easy-chat] [data-ec-slide] > [data-virtual-index] > *{
- translate:0 var(--ec-slide-y,0px)
+ translate:0 var(--ec-slide-y,0px);will-change:translate
 }
 [data-easy-input][data-ec-narrow] .ec-row button:not(.ec-model){padding:0;gap:0}
 [data-easy-input][data-ec-narrow] .ec-row .ec-label{display:none}
@@ -821,9 +821,9 @@ function followKeyboard(view,area,enabled,latest){
  const viewport=window.visualViewport;
  const composer='textarea[name="chat-message"]';
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
- const gestures=['touchstart','touchmove','pointerdown','wheel','keydown'];
+ const gestures=['touchstart','touchmove','pointerdown','pointermove','touchend','touchcancel','pointerup','pointercancel','wheel','keydown'];
  const activation=window.PointerEvent?'pointerdown':'touchstart';
- let session,raf=0,release=0,slideFrame=0;
+ let session,raf=0,release=0,slideFrame=0,probe=0;
  // Observe layout before paint as Android may clamp scrollTop in the very
  // same frame that the WebView grows when the keyboard is dismissed.
  const watch=new ResizeObserver(()=>{
@@ -848,71 +848,100 @@ function followKeyboard(view,area,enabled,latest){
    surface.removeAttribute('data-ec-slide');
    surface.style.removeProperty('--ec-slide-y');
   }
-  if(session){session.shift=0;session.surface=null}
+  if(session){session.shift=0;session.speed=0;session.surface=null}
  }
  function drawShift(state,dy){
-  state.shift=Math.round(dy*100)/100;
-  state.surface.style.setProperty('--ec-slide-y',state.shift+'px');
+  state.shift=dy;
+  state.surface.style.setProperty('--ec-slide-y',dy.toFixed(2)+'px');
  }
- function moveTo(y){
-  const state=session,{list}=state;
-  // First give Lumiverse the real final offset for its virtualized rows.
-  // Interpolate just their visual displacement, never the measured range.
-  if(Math.abs(y-list.scrollTop)>.5)list.scrollTop=y;
-  const dest=list.scrollTop;
-  const delta=dest-state.goal;
-  if(Math.abs(delta)<.5)return;
-  const from=state.shift+delta;
-  state.goal=dest;
-  // Follow an IME that already animates its insets frame by frame.
-  // Adding a second easing curve to every step leaves the text behind.
-  const stamp=performance.now();
-  const small=Math.abs(delta)<96;
-  const follow=small&&(!slideFrame||state.stepping&&stamp-state.stamp<85);
-  state.stepping=small;state.stamp=stamp;
-  if(follow){clearSlide();return}
-  const surface=list.querySelector('[data-virtual-index]')?.parentElement;
-  if(!surface||surface===list||reduced?.matches||Math.abs(from)<1.5){
-   clearSlide();return;
+ // Scroll to the real offset once for the virtualizer. Ease only the visible
+ // pixels. An exact, critically damped step is stable at 60/90/120 Hz.
+ function tick(now){
+  slideFrame=0;
+  const s=session;
+  if(!s?.surface)return;
+  if(!enabled()||!s.surface.isConnected||s.id!==latest())return stop();
+  // Do not spend the opening acceleration in a stalled WebView resize.
+  const dt=Math.min(s.speed===0?1/60:1/36,Math.max(0,(now-s.frameTime)/1000));
+  s.frameTime=Math.max(now,s.frameTime);
+  const k=s.rate,decay=Math.exp(-k*dt);
+  const c=s.speed+k*s.shift;
+  const y=(s.shift+c*dt)*decay;
+  s.speed=(s.speed-k*c*dt)*decay;
+  if(reduced?.matches||Math.abs(y)<.35){
+   clearSlide();
+   if(s.closing)stop();
+   return;
   }
-  if(surface!==state.surface){
-   clearSlide();state.surface=surface;surface.setAttribute('data-ec-slide','');
-  }
-  cancelAnimationFrame(slideFrame);
-  drawShift(state,from);
-  const began=performance.now();
-  // One large resize gets a full glide. A keyboard already delivering a
-  // stream of small steps follows faster, starting at the current pixel.
-  const ms=Math.min(190,74+Math.abs(delta)*.43);
-  function tick(now){
-   if(session!==state)return;
-   if(!enabled()||!surface.isConnected||state.id!==latest())return stop();
-   const t=Math.max(0,Math.min(1,(now-began)/ms));
-   const dy=from*(1-t)**3;
-   if(reduced?.matches||Math.abs(dy)<.25||t>=1){
-    clearSlide();
-    if(!state.open)stop();
-    return;
-   }
-   drawShift(state,dy);
-   slideFrame=requestAnimationFrame(tick);
-  }
+  drawShift(s,y);
   slideFrame=requestAnimationFrame(tick);
  }
+ function moveTo(y){
+  const s=session,{list}=s;
+  if(Math.abs(y-list.scrollTop)>.5)list.scrollTop=y;
+  const dest=list.scrollTop,delta=dest-s.goal;
+  if(Math.abs(delta)<.5)return;
+  const from=s.shift+delta;
+  s.goal=dest;
+  const surface=list.querySelector('[data-virtual-index]')?.parentElement;
+  if(!surface||surface===list||reduced?.matches||Math.abs(from)<.5){
+   clearSlide();return;
+  }
+  if(surface!==s.surface){
+   clearSlide();s.surface=surface;surface.setAttribute('data-ec-slide','');
+  }
+  // Keep velocity for moving Android insets instead of restarting an easing
+  // curve for each step. A reversal brakes at the current visible line.
+  const now=performance.now();
+  const tracking=Math.abs(delta)<80&&Math.abs(from)<145&&now-s.stamp<80;
+  s.stamp=now;
+  s.rate=tracking?52:Math.abs(from)<85?36:27;
+  const limit=s.rate*Math.abs(from);
+  s.speed=s.speed*from>0?0:Math.max(-limit,Math.min(limit,s.speed));
+  drawShift(s,from);
+  if(!slideFrame){
+   s.frameTime=now;
+   slideFrame=requestAnimationFrame(tick);
+  }
+ }
+
  function stop(){
   if(!session)return;
   clearSlide();
   const {list}=session;session=null;
   watch.disconnect();insets.disconnect();
-  cancelAnimationFrame(raf);raf=0;clearTimeout(release);
+  cancelAnimationFrame(raf);raf=0;clearTimeout(release);clearTimeout(probe);
   window.removeEventListener('resize',schedule);
   viewport?.removeEventListener('resize',schedule);
-  for(const event of gestures)list.removeEventListener(event,interrupt,true);
+  for(const event of gestures)list.removeEventListener(event,gesture,true);
   list.removeEventListener('scroll',scrolled);
   window.removeEventListener('pagehide',stop);
  }
- // A tap on the history must not throw away a half-finished slide and
- // reveal its destination in one frame. Keep the visible pixel instead.
+ // A tap on the conversation often dismisses the keyboard. Only a drag,
+ // wheel, navigation key or actual scroll hands positioning to the reader.
+ function gesture(e){
+  if(!session)return;
+  const point=e.touches?.[0]||e;
+  switch(e.type){
+   case 'pointerdown':case 'touchstart':
+    if(!session.open&&!session.closing)return stop();
+    if(e.touches?.length>1)return interrupt();
+    session.touched=true;
+    session.finger=point.clientY;
+    return;
+   case 'touchend':case 'touchcancel':case 'pointerup':case 'pointercancel':
+    session.finger=null;return;
+   case 'pointermove':
+    if(session.finger==null)return;
+   case 'touchmove':
+    if(session.finger!=null&&Math.abs(point.clientY-session.finger)<6)return;
+    break;
+   case 'keydown':
+    if(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))return;
+  }
+  interrupt();
+ }
+ // Preserve the visible pixel even if a drag starts halfway through a slide.
  function interrupt(){
   if(!session)return;
   const {list,shift,goal}=session;
@@ -937,7 +966,15 @@ function followKeyboard(view,area,enabled,latest){
   if(!enabled()||!e.target.matches(composer)||e.target.disabled||e.target.readOnly)return;
   const list=area.parentElement.querySelector('[data-component="MessageList"]')||view.querySelector('[data-chat-scroll]');
   if(!list?.clientHeight||Math.abs((viewport?.scale||1)-1)>.02)return;
-  if(session?.list===list&&session.field===e.target&&session.open&&document.activeElement===e.target)return;
+  if(session?.list===list&&session.field===e.target){
+   if(session.open)return;
+   if(session.closing){
+    // Reopen from the on-screen position without finishing the return first.
+    session.closing=false;
+    clearTimeout(release);release=setTimeout(stop,1400);
+    schedule();return;
+   }
+  }
   stop();
   // A direct composer tap works at ANY scroll position. Remember the line
   // above the field so a keyboard can lift it without jumping to the tail.
@@ -945,8 +982,8 @@ function followKeyboard(view,area,enabled,latest){
   if(base.room<60)return;
   const top=list.scrollTop,range=list.scrollHeight-list.clientHeight;
   session={list,base,last:base,field:e.target,id:latest(),top,tail:range-top<=4,
-   goal:top,shift:0,open:false};
-  for(const event of gestures)list.addEventListener(event,interrupt,{capture:true,passive:true});
+   goal:top,shift:0,speed:0,open:false,closing:false,peak:0,stamp:-Infinity};
+  for(const event of gestures)list.addEventListener(event,gesture,{capture:true,passive:true});
   list.addEventListener('scroll',scrolled,{passive:true});
   window.addEventListener('pagehide',stop);
   watch.observe(list);watch.observe(area);
@@ -974,17 +1011,27 @@ function followKeyboard(view,area,enabled,latest){
   const now=measure(list);
   if(Math.abs(now.width-base.width)>40||now.room<22)return stop();
   const lost=base.room-now.room;
+  // The draft can grow and stay tall after the keyboard is fully closed.
+  // Detect dismissal from viewport/IME geometry independently of the draft.
+  const lift=Math.max(base.height-now.height,base.screen-now.screen,now.inset-base.inset);
+  // A resizing WebView can restore the list before visualViewport catches up.
+  if(base.height-now.height>=48)session.resized=true;
+  const returned=lift<=16||(session.resized&&base.height-now.height<=8)||
+   (document.activeElement!==field&&lift<=Math.min(48,session.peak*.16));
   const max=Math.max(0,list.scrollHeight-list.clientHeight);
+  // The scroll event from a finger can arrive after the next resize. Give
+  // the reader priority, except for the WebView clamping to a new bottom.
+  if(session.touched&&Math.abs(list.scrollTop-session.goal)>1&&
+     !(Math.abs(max-list.scrollTop)<=1&&(max<session.goal||tail)))return stop();
   if(!session.open){
    // A growing draft or an open tools panel alone isn't a keyboard.
-   const changed=Math.max(base.height-now.height,base.screen-now.screen,now.inset-base.inset);
-   if(lost<64||changed<48||document.activeElement!==field)return;
+   if(lost<48||lift<48||document.activeElement!==field)return;
    clearTimeout(release);
    session.open=true;
   }else{
    // Changes in message height, toolbar layout, draft growth and scroll
    // events do not represent an opening or closing keyboard.
-   if(!changedKeyboard(last,now)||Math.abs(last.room-now.room)<1){
+   if(!returned&&(!changedKeyboard(last,now)||Math.abs(last.room-now.room)<1)){
     // Overlay keyboards can publish their scroll padding one frame later.
     // Finish only the missing distance, bounded by the original tap.
     if(session.pending&&performance.now()<session.pending.until&&max>session.goal){
@@ -994,9 +1041,18 @@ function followKeyboard(view,area,enabled,latest){
     }
     return;
    }
-   if(document.activeElement!==field&&now.room<=last.room)return stop();
   }
   session.last=now;
+  session.peak=Math.max(session.peak,lift);
+  // Return to the exact pre-tap offset even when the safe zone is one
+  // frame late or the system bar leaves a few pixels behind. No second
+  // jump to the end of the chat. A genuine drag has already cancelled us.
+  if(returned||lost<=4){
+   session.pending=null;session.open=false;session.closing=true;
+   moveTo(Math.min(max,top));
+   if(!slideFrame)stop();
+   return;
+  }
   // Use the total loss from the original tap, not the last scroll offset.
   // Only the live tail has a "last answer" or trailing INFO to align.
   let goal=tail?max:top+Math.max(0,lost);
@@ -1020,15 +1076,21 @@ function followKeyboard(view,area,enabled,latest){
     ?{y:expected,until:performance.now()+300}:null;
   const y=Math.max(0,Math.min(max,goal));
   moveTo(y);
-  if(lost<18){
-   session.open=false;session.closing=true;
-   if(!slideFrame)stop();
-  }
  }
  function blur(e){
   if(session?.field!==e.target||session.closing)return;
   if(!session.open)return stop();
-  clearTimeout(release);release=setTimeout(stop,600);
+  // Android can blur first and deliver resize much later. Keep the return
+  // anchor until geometry actually recovers. Do not scroll on blur alone.
+  clearTimeout(probe);
+  let n=0;
+  const state=session;
+  function check(){
+   if(state!==session||state.closing)return;
+   schedule();
+   if(n<4)probe=setTimeout(check,[80,165,320,550][n++]);
+  }
+  check();
  }
  area.addEventListener(activation,start,{capture:true,passive:true});
  area.addEventListener('focusin',focused);
