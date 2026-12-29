@@ -59,6 +59,82 @@ function attachReceiptSkin(ctx){
  roots.observe(doc.body,{childList:true});findRoot();
  return {set(on){active=on;if(on)refresh();else clear()},dispose(){watch.disconnect();roots.disconnect();clear();root=null}};
 }
+// A past answer belongs to its own swipe, never to the currently selected connection.
+function receiptTime(message){
+ const i=message?.swipe_id??0;
+ const v=message?.swipe_dates?.[i]??(i===0?message?.send_date??message?.created_at:null);
+ if(typeof v==='number'&&v>0)return v<1e12?v*1000:v;
+ return typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v)?Date.parse(v):NaN;
+}
+function receiptBill(info,usage,raw,shown){
+ const provider=info.provider;
+ if(!['openrouter','nanogpt'].includes(provider)||!shown.matches||
+    shown.title!==provider+' · '+info.model)return null;
+ const input=usage.prompt_tokens,output=usage.completion_tokens;
+ const count=v=>Number.isSafeInteger(v)&&v>=0;
+ if(!count(input)||!count(output)||output!==shown.output||Number(info.requestCount)>1)return null;
+ if(raw.prompt_tokens!=null&&raw.prompt_tokens!==input||raw.completion_tokens!=null&&raw.completion_tokens!==output)return null;
+ const usd=v=>{
+  if(typeof v==='string'&&/^\d+(?:\.\d+)?(?:e-\d+)?$/i.test(v))v=Number(v);
+  return Number.isFinite(v)&&v>=0?v:null;
+ };
+ const currency=String(raw.currency??usage.currency??(provider==='openrouter'?'USD':'')).toUpperCase();
+ if(currency!=='USD')return null;
+ const paid=usd(raw.cost??usage.cost);
+ const tier=String(raw.service_tier??raw.serviceTier??usage.service_tier??info.serviceTier??info.service_tier??'').toLowerCase();
+ const byok=raw.is_byok===true||usage.is_byok===true;
+ const detail=raw.prompt_tokens_details||raw.input_tokens_details||{};
+ const cached=detail.cached_tokens??raw.cache_read_input_tokens??raw.prompt_cache_hit_tokens??0;
+ const writes=detail.cache_write_tokens??raw.cache_creation_input_tokens??raw.cache_write_tokens??0;
+ const base={paid,byok,tier,confirmed:tier==='flex',name:provider==='openrouter'?'OpenRouter':'NanoGPT'};
+ if(byok||!count(cached)||cached>input||!count(writes)||writes>input-cached||
+    [detail.audio_tokens,raw.completion_tokens_details?.audio_tokens,raw.num_search_queries,
+     raw.server_tool_use?.web_search_requests].some(v=>Number(v)>0))return base;
+
+ // Compare the same token mix, not the gross prompt. The native preset can
+ // already include a time-specific offer. For known offers we compare with
+ // the post-offer standard price, without ever discounting paid cost again.
+ const model=info.model.replace(/^google\//,'');
+ const carbon=model==='gemini-4-carbon';
+ const flash=model==='gemini-3.8-flash';
+ const gemini=carbon||flash;
+ const at=shown.at;
+ const launch=carbon?Date.UTC(2026,11,1):flash?Date.UTC(2027,0,1):null;
+ const promo=gemini&&Number.isFinite(at)&&at<launch;
+ let rates=shown.rates;
+ if(gemini){
+  if(writes>0)return base;
+  rates=carbon?[4,.2,0,20]:[1.5,.15,0,7.5];
+ }else if(!shown.official||!rates||shown.tiered||!Number.isFinite(at))return base;
+ if(!rates.every(v=>v!==null&&Number.isFinite(v)&&v>=0))return base;
+ const ordinary=input-cached-writes;
+ if(!gemini&&shown.tokens.some((v,i)=>v!==[ordinary,cached,writes,output][i]))return base;
+ const parts=[ordinary,cached,writes,output].map((v,i)=>v*rates[i]/1e6);
+ const standard=parts.reduce((sum,x)=>sum+x,0);
+ if(!(standard>0)||!Number.isFinite(standard)||!rates[0]||!rates[3])return base;
+ const near=(a,b)=>Math.abs(a-b)<=Math.min(.00000051,b*.001);
+ const current=promo?standard/2:standard;
+ const half=paid!=null&&paid>0&&near(paid,current/2);
+ const tierUnknown=!tier||tier==='auto';
+ const flexRate=gemini&&provider==='openrouter'&&Number.isFinite(at)&&half&&tierUnknown&&
+   !Number(raw.discount)&&!Number(raw.cost_details?.discount);
+ const flex=base.confirmed||flexRate;
+ // Unpriced, non-standard or fixed custom inputs must not fabricate a promotion.
+ if(paid===null&&!(gemini&&Number.isFinite(at)&&base.confirmed))return base;
+ const amount=paid??current/2;
+ const comparison={...base,parts,ordinary,cached,amount,standard,estimated:paid===null};
+ if(near(amount,standard))return {...base,parts,ordinary,cached};
+ if(amount<=0||amount>=standard||standard-amount<.000001||
+    !gemini&&standard-amount<Math.max(.000002,standard*.005))return base;
+ const promotional=promo&&(near(amount,current)||(flex&&near(amount,current/2)));
+ const percent=100*(standard-amount)/standard;
+ const pct=percent.toLocaleString('ko-KR',{maximumFractionDigits:1});
+ if(pct==='0'||pct==='100')return base;
+ let kind='기준가 대비 절약';
+ if(promotional)kind=flex?'기간 할인 + FLEX':'기간 할인';
+ else if(flex)kind='FLEX 할인';
+ return {...comparison,kind,pct,flexRate,promotional};
+}
 function decorateOpenReceipt(ctx,body) {
  const doc=body.ownerDocument;
  const title=body.querySelector(':scope>.tr-title'), total=body.querySelector(':scope>.tr-total');
@@ -68,8 +144,12 @@ function decorateOpenReceipt(ctx,body) {
  if (!title||!summary||usage.length!==4||total?.children.length!==2||
     usage.some((u,i)=>!u.querySelector('.tr-tokens')||!u.querySelector('b')||!u.firstElementChild?.textContent.includes(['입력','읽기','쓰기','출력'][i])))return;
  const button=doc.querySelector('button[aria-controls="mari-token-receipt"][aria-expanded="true"]');
- const id=button?.closest('[data-message-id]')?.getAttribute('data-message-id');
- const selected=id?ctx.messages.getRecent?.(50)?.find(m=>m.id===id):null;
+ const recorded=[...body.querySelectorAll(':scope>.tr-muted')].map(node=>
+   node.textContent.match(/^기록된 input: .+? · 메시지 (.+)$/)?.[1]).find(Boolean);
+ const activeId=button?.closest('[data-message-id]')?.getAttribute('data-message-id');
+ const id=recorded||activeId;
+ const findMessage=limit=>ctx.messages.getRecent?.(limit)?.find(m=>m.id===id&&!m.is_user);
+ const selected=id?(findMessage(50)??findMessage(200)):null;
  const obj=x=>{try{return (typeof x==='string'?JSON.parse(x):x)||{}}catch{return {}}};
  const extra=obj(selected?.extra);
  const part=name=>obj(Array.isArray(extra[name+'BySwipe'])?extra[name+'BySwipe'][selected?.swipe_id??0]:extra[name]);
@@ -92,6 +172,16 @@ function decorateOpenReceipt(ctx,body) {
  const linePrice=v=>currency+' '+v.toFixed(v<.01?6:4);
  const split=isGoogle&&known&&currency&&Number.isFinite(rate)&&rate>=0&&linePrice(shownOut*rate/1e6)===native[3].price;
  const g={model:info.model||'',serviceTier:matches?info.serviceTier:''};
+ const fields=['input','read','write','output'];
+ const rates=fields.map(k=>{const v=body.querySelector('[name="'+k+'"]')?.value;return v?Number(v):null});
+ const bill=receiptBill(info,counts,raw,{matches,title:modelName,output:shownOut,at:receiptTime(selected),
+  rates,official:currency==='USD'&&body.textContent.includes('공식 Standard'),
+  tiered:!!body.querySelector('.tr-tier'),tokens:native.map(x=>Number(x.tokens.replace(/[\s,]|tok/g,'')))});
+
+ const discounted=bill?.standard!=null;
+ const charged=bill?.amount??bill?.paid;
+ const showCost=charged!=null;
+ const dollars=x=>fullPrice('USD '+x.toFixed(x===0?2:x<.000001?9:x<.01?6:4));
  const n=x=>x.toLocaleString('ko-KR');
  const el=(cl,text,tag='div')=>{const x=doc.createElement(tag);x.className=cl;if(text!=null)x.textContent=text;return x};
 
@@ -100,9 +190,9 @@ function decorateOpenReceipt(ctx,body) {
   };
   const model=el('lp-model');
   model.append(el('lp-key','✦ 모델'));
-  const tier=String(g.serviceTier||'').toLowerCase();
-  const flex=tier==='flex'||(!tier&&/(?:^|[-_/])flex$/i.test(g.model));
-  const badge=flex?el('lp-badge','⚡ FLEX','span'):null;
+  const tier=String(bill?.tier??g.serviceTier??'').toLowerCase();
+  const flex=tier==='flex'||(!tier&&matches&&/(?:^|[-_/])flex$/i.test(g.model));
+  const badge=flex||bill?.flexRate?el('lp-badge',flex?'⚡ FLEX':'⚡ FLEX 단가','span'):null;
   const size=el('lp-size');
   const content=typeof selected?.content==='string'?selected.content:(id?ctx.messages.getContent?.(id):null);
   const count=t=>{let i=0;for(const ch of t)i++;return n(i)+'자'};
@@ -125,9 +215,17 @@ function decorateOpenReceipt(ctx,body) {
     if(price)numbers.append(el('lp-fine',' ('+price+')','span'));
     r.append(key,numbers);parent.append(r);
   };
-const add=(i,symbol,type,label,parent=items)=>{
-    const r=native[i];row(symbol,type,label,tokText(r.tokens),r.tokens==='미확인'?null:fullPrice(r.price),parent);
+  const add=(i,symbol,type,label,parent=items)=>{
+    const r=native[i];
+    const tokens=bill?.parts&&i<2?n(i===0?bill.ordinary:bill.cached)+' 토큰':tokText(r.tokens);
+    const price=bill?.parts?dollars(bill.parts[i]):showCost?null:fullPrice(r.price);
+    row(symbol,type,label,tokens,r.tokens==='미확인'?null:price,parent);
   };
+  if(discounted){
+   const base=el('lp-baseline');
+   base.append(el('','일반 요금 기준','span'),el('',dollars(bill.standard),'b'));
+   items.append(base);
+  }
   add(0,'→','sky','일반 입력');
   const cacheBox=el('lp-cache');
   add(1,'↙','mint','캐시 읽기',cacheBox);
@@ -140,17 +238,42 @@ const add=(i,symbol,type,label,parent=items)=>{
    add(3,'→','rose','출력');
    row('🧠','violet',known&&isGoogle?'추론 · 추정':'추론',known?n(reasoning)+' 토큰':'미확인',known&&reasoning>0?'출력에 포함':null);
   }
+  if(discounted){
+   const discount=el('lp-discount');
+   discount.append(el('','🏷️ '+bill.kind+' '+bill.pct+'%','span'),el('','−'+dollars(bill.standard-charged),'b'));
+   items.append(discount);
+  }
   const sum=el('lp-price');
-  sum.append(el('lp-gold',fullPrice(currencyText),'strong'));
-  const krw=exchange?.querySelector('b')?.textContent;
-  if(krw)sum.append(el('lp-won','('+krw+')','span'));
+  sum.append(el('lp-gold',showCost?dollars(charged):fullPrice(currencyText),'strong'));
   const more=el('lp-raw'),original=el('lp-original',[...total.children].map(i=>i.textContent).join('  '));
   const basis=currencyText==='—'?'단가 미확인':body.textContent.includes('공식 Standard')?'Standard 프리셋':'설정 단가';
   const fxNote=el('lp-fx');
   const fxText=fx?.classList.contains('tr-muted')?fx.textContent.split(' · ')[0]:'';
   if(fxText&&!/₩0(?:$|[^\d.])/.test(fxText))fxNote.textContent='* '+fxText+' · 기준 환율';
+  const usdRate=Number(fxText.match(/USD\s*1\s*=\s*₩([\d,.]+)/i)?.[1]?.replaceAll(',',''));
+  let krw=exchange?.querySelector('b')?.textContent;
+  if(showCost){
+   krw=null;
+   if(Number.isFinite(usdRate)&&usdRate>0){
+    const value=charged*usdRate;
+    krw='약 ₩'+value.toLocaleString('ko-KR',{maximumFractionDigits:value<1?4:value<100?2:0});
+   }else fxNote.textContent='';
+  }
+  if(krw)sum.append(el('lp-won','('+krw+')','span'));
   const oldSummary=summary.textContent,fieldTitle=el('lp-field-title',oldSummary);
-  const positions=[],amount=[...total.childNodes], coin=el('lp-coin','총','span');
+  const label=showCost?(bill.estimated?'예상액':bill.byok?'OR 차감':'청구액'):bill||/^openrouter · |^nanogpt · /.test(modelName)?'예상액':'총';
+  const positions=[],amount=[...total.childNodes], coin=el('lp-coin',label,'span');
+  if(bill){
+   let source=showCost?bill.name+' 기록 금액':'청구 정보 없음 · 기존 영수증 추정치';
+   if(bill.estimated)source='청구 정보 없음 · FLEX 단가로 추정';
+   else if(bill.byok&&showCost)source='OpenRouter 차감액 · 외부 결제 제외';
+   else if(bill.flexRate)source+=' · FLEX 단가와 일치';
+   else if(bill.confirmed&&showCost)source+=' · FLEX 적용';
+   const ref=el('lp-source',source);
+   if(bill.flexRate)ref.title='처리 등급이 기록되지 않아 토큰 수와 실제 금액을 대조했습니다.';
+   items.append(ref);
+   more.append(el('lp-field-title','기존 영수증 계산값 · '+basis));
+  }
   const move=(node,parent)=>{
     const marker=doc.createComment('LumiChat');
     node.before(marker);positions.push([node,marker]);parent.append(node);
@@ -163,7 +286,12 @@ const add=(i,symbol,type,label,parent=items)=>{
   }
   undo.model=model;
   try{
-   body.prepend(model,size,items);move(title,model);
+   body.prepend(model,size,items);
+   const shortName=bill&&({'google/gemini-4-carbon':'Gemini 4 Carbon','google/gemini-3.8-flash':'Gemini 3.8 Flash'})[info.model];
+   if(typeof shortName==='string'){
+    const compact=el('tr-title',shortName);
+    compact.title=modelName;model.append(compact);move(title,more);
+   }else move(title,model);
    if(badge)model.append(badge);
    total.replaceChildren(coin,sum);
    if(fxNote.textContent)total.after(fxNote);
@@ -171,13 +299,23 @@ const add=(i,symbol,type,label,parent=items)=>{
    more.append(original);
    if(exchange)move(exchange,more);
    for(const item of [...body.children])if(item.classList.contains('tr-muted'))move(item,more);
-   summary.textContent=basis+' · 상세 내역 및 단가 설정';summary.after(more,fieldTitle);
+   summary.textContent=(showCost?'원본 영수증':basis)+' · 상세 내역 및 단가 설정';summary.after(more,fieldTitle);
    body.scrollTop=0;
   }catch(err){undo();throw err}
   return undo;
 }
 
 const css = `
+#mari-token-receipt[id][data-ec-ticket] .lp-baseline,
+#mari-token-receipt[id][data-ec-ticket] .lp-discount{display:flex;gap:3px 8px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;line-height:1.45;font-variant-numeric:tabular-nums}
+#mari-token-receipt[id][data-ec-ticket] .lp-baseline{color:#706285;font-size:11.5px;padding-bottom:1px}
+#mari-token-receipt[id][data-ec-ticket] .lp-discount{font-size:12px;font-weight:800;color:#ad3366;background:#fce5f0;padding:7px 9px;border-radius:9px;margin-top:3px}
+#mari-token-receipt[id][data-ec-ticket] .lp-discount b{margin-left:auto}
+#mari-token-receipt[id][data-ec-ticket] .lp-source{text-align:right;color:#76648b;font-size:11px;line-height:1.45}
+#mari-token-receipt[id][data-ec-ticket=dark] .lp-discount{color:#ffaccf;background:#49293e}
+#mari-token-receipt[id][data-ec-ticket=dark] :is(.lp-source,.lp-baseline){color:#ccbfdf}
+#mari-token-receipt[id][data-ec-ticket] .lp-items ~ .tr-total .lp-price{min-width:0;overflow-wrap:anywhere}
+
 /* Compact receipt, help and settings share one local palette. */
 #mari-token-receipt[id][data-ec-ticket]{
  --ink:#302843;--muted:#726887;--divider:#e2dcec;--border:#e4dfeb;--secondary:#f5f3fa;--background:white;
