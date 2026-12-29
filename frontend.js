@@ -1004,21 +1004,74 @@ export function setup(ctx){
  const latestInput=row=>[...inputs].find(i=>i.view===row.view&&i.area.isConnected&&i.row.isConnected);
  const removeCSS=ctx.dom.addStyle(css);
  const ticket=attachReceiptSkin(ctx);off.push(()=>ticket.dispose());
- // Both the reply action and the fallback in the tools menu go through
- // this guard. The native handler deletes the latest reply before generation.
+ // Only use the host's swipe controls, never the destructive composer action.
+ // Ignore lookalikes rendered inside message prose or installed decorators.
+ function swipeSlot(card){
+  if(!card?.isConnected||card.dataset.part!=='character')return null;
+  const controls=[...card.querySelectorAll('[data-component="SwipeControls"]')].filter(el=>
+   el.closest(cell)===card&&!el.closest('[data-component="MessageContent"],[data-spindle-mount]'));
+  if(controls.length!==1)return null;
+  const [prev,counter,next]=controls[0].children;
+  if(prev?.tagName!=='BUTTON'||counter?.tagName!=='SPAN'||next?.tagName!=='BUTTON'||
+     !next.hasAttribute('aria-keyshortcuts')||!next.getAttribute('aria-keyshortcuts').includes('Control+Enter'))return null;
+  const nums=counter.textContent.match(/^\s*(\d+)\s*\/\s*(\d+)\s*$/);
+  if(!nums||+nums[1]<1||+nums[1]>+nums[2])return null;
+  return {next,index:+nums[1],total:+nums[2]};
+ }
+ // Lumiverse's built-in preference also turns off keyboard shortcuts. Block
+ // only the body gesture, leaving vertical scrolling and button taps intact.
+ function guardBodySwipes(view){
+  let start=null;
+  function down(e){
+   start=null;
+   if(!active||!live||!view.hasAttribute('data-easy-chat')||e.touches.length!==1)return;
+   const card=e.target.closest?.(cell);
+   if(!card||card.dataset.part==='user'||!card.closest('[data-component="MessageList"]'))return;
+   const {clientX:x,clientY:y}=e.touches[0];
+   start={x,y,horizontal:false};
+  }
+  function move(e){
+   if(!start||!active||!live||e.touches.length!==1)return;
+   if(!start.horizontal){
+    const t=e.touches[0],dx=Math.abs(t.clientX-start.x),dy=Math.abs(t.clientY-start.y);
+    if(dx+dy<10)return;
+    if(dy>dx){start=null;return}
+    start.horizontal=true;
+   }
+   // Keep the browser's own panning, selection and overflow behavior.
+   e.stopPropagation();
+  }
+  view.addEventListener('touchstart',down,{capture:true,passive:true});
+  view.addEventListener('touchmove',move,{capture:true,passive:true});
+  return ()=>{
+   view.removeEventListener('touchstart',down,true);
+   view.removeEventListener('touchmove',move,true);
+  };
+ }
  let pendingRegen=null;
- function confirmRegen(input,button,source=null){
+ function confirmRegen(input,source){
   if(!live||!active||pendingRegen||performance.now()<lock)return;
   const id=current(),chat=ctx.composer?.getState?.().chatId;
+  const slot=swipeSlot(source.card);
+  if(!slot)return;
+  const validSlot=()=>{
+   const now=swipeSlot(source.card);
+   const action=input.action('regen');
+   return action?.isConnected&&!action.disabled&&action.getAttribute('aria-disabled')!=='true'&&
+    now?.next===slot.next&&now.index===slot.index&&now.total===slot.total&&
+    !slot.next.disabled&&slot.next.getAttribute('aria-disabled')!=='true';
+  };
   const valid=()=>live&&active&&inputs.has(input)&&input.area.isConnected&&
    input.area.hasAttribute('data-easy-input')&&current()===id&&ctx.composer?.getState?.().chatId===chat&&
-   (!source||(source.id===id&&source.ready()&&replies.has(source)))&&
-   button?.isConnected&&input.action('regen')===button&&!button.disabled&&button.getAttribute('aria-disabled')!=='true';
+   source.id===id&&source.ready()&&replies.has(source)&&validSlot();
   if(!valid())return;
   const box=tag('dialog','ec-regen-dialog');
-  const title='답변을 재생성할까요?';
-  const desc=source?'현재 답변이 삭제되고 새 답변을 요청합니다. 추가 비용이 들 수 있습니다.':
-   '마지막 AI 답변이 삭제될 수 있습니다. 새 요청에는 추가 비용이 들 수 있습니다.';
+  const title='새 답변을 추가할까요?';
+  const earlier=slot.index<slot.total;
+  const desc=(earlier?
+   '기존 답변을 모두 남기고 맨 끝에 새 답변을 만듭니다. 지금 읽는 답변은 그대로 두고, 완료 후 › 버튼으로 확인할 수 있습니다.':
+   '기존 답변을 모두 남기고 새 답변을 추가합니다. ‹ 버튼으로 이전 답변을 다시 볼 수 있습니다.')+
+   ' 새로 생성하면 비용이 들 수 있습니다.';
   box.setAttribute('aria-label',title);
   box.setAttribute('aria-description',desc);
   const finish=(agree=false)=>{
@@ -1028,11 +1081,15 @@ export function setup(ctx){
    box.remove();
    if(!agree||performance.now()<lock||!valid())return;
    lock=performance.now()+700;
-   button.click();
+   // At the end a click generates one new active swipe. At an earlier
+   // slot use Lumiverse's own append-in-background action, never page
+   // through saved replies or delete the selected one.
+   if(earlier)slot.next.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true}));
+   else slot.next.click();
   };
   const cancel=makeButton('취소','',()=>finish(),'ec-cancel');
   cancel.autofocus=true;
-  const yes=makeButton('재생성','',()=>finish(true),'ec-agree');
+  const yes=makeButton('새 답변 추가','',()=>finish(true),'ec-agree');
   const buttons=tag('div','ec-decisions');buttons.append(cancel,yes);
   box.append(tag('h2','',title),tag('p','',desc),buttons);
   box.addEventListener('cancel',e=>{e.preventDefault();finish()});
@@ -1126,7 +1183,7 @@ export function setup(ctx){
   }
   function trigger(btn){
    dismiss();
-   if(btn&&btn===action('regen')){confirmRegen(binding,btn);return}
+   if(btn?.closest('[data-composer-action="regen"]'))return;
    if(btn?.isConnected&&!btn.disabled)btn.click();
   }
   // Keep the host-owned buttons mounted so the dedicated shortcuts still work.
@@ -1227,7 +1284,7 @@ export function setup(ctx){
    const handled=[...direct,...writingIds,'connections','regen','continue'];
    const last=current();
    const hasAnswer=Array.from(replies).some(r=>r.view===view&&r.id===last&&r.ready());
-   if(!hasAnswer)for(const id of ['regen','continue'])appendNative(action(id),menuNames[id]);
+   if(!hasAnswer)appendNative(action('continue'),menuNames.continue);
    const bar=area.querySelector('[class*="_actionBar_"]');
    if(bar)for(const b of bar.querySelectorAll('button')){
     const k=b.closest('[data-composer-action]')?.dataset.composerAction;
@@ -1289,12 +1346,13 @@ export function setup(ctx){
   observer.observe(area,{subtree:true,childList:true,attributes:true,attributeFilter:['title','disabled','data-composer-action','class']});
   const ro=new ResizeObserver(dimensions);ro.observe(nativeRow);ro.observe(area);
   const unwatchKeyboard=followKeyboard(view,area,()=>live&&active&&area.hasAttribute('data-easy-input'),()=>ctx.composer?.getState?.()?.chatId||current());
+  const unguardSwipes=guardBodySwipes(view);
   window.visualViewport?.addEventListener('resize',dimensions);
   const binding={area,view,row,action,dismiss,refresh,closeTool};
   inputs.add(binding);dimensions();queue();
   return ()=>{
    if(pendingRegen?.input===binding)pendingRegen.cancel();
-   inputs.delete(binding);unwatchKeyboard();observer.disconnect();ro.disconnect();dismiss();
+   inputs.delete(binding);unwatchKeyboard();unguardSwipes();observer.disconnect();ro.disconnect();dismiss();
    document.removeEventListener('pointerdown',outside,true);
    document.removeEventListener('keydown',esc,true);
    window.visualViewport?.removeEventListener('resize',dimensions);
@@ -1323,10 +1381,11 @@ export function setup(ctx){
    if(!active||pendingRegen||current()!==id||!ready()||performance.now()<lock)return;
    const input=latestInput(binding),el=input?.action(which);
    if(!el?.isConnected||el.disabled)return;
-   if(which==='regen'){confirmRegen(input,el,binding);return}
+   if(which==='regen'){confirmRegen(input,binding);return}
    lock=performance.now()+700;el.click();
   }
   const regen=makeButton('재생성','regen',()=>press('regen'),'ec-regen');
+  regen.title='기존 답변을 남기고 새 답변 추가';
   regen.setAttribute('aria-haspopup','dialog');
   const moreText=makeButton('계속 쓰기','play',()=>press('continue'),'ec-next');
   const more=makeButton('메시지 도구','more',()=>{
@@ -1354,10 +1413,10 @@ export function setup(ctx){
    }
    if(!on){collapse();return}
    const show=last===id&&ready();
-   regen.hidden=!show||!input.action('regen');
+   regen.hidden=!show||!input.action('regen')||!swipeSlot(card);
    moreText.hidden=!show||!input.action('continue');
   }
-  const binding={id,view,ready,refresh,collapse};
+  const binding={id,view,card,ready,refresh,collapse};
   replies.add(binding);
   // Apply the final layout at mount, before the list measures this row.
   refresh(current());
