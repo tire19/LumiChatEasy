@@ -742,7 +742,189 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
  .ec-panel .ec-section{position:sticky;top:-8px;background:var(--ec-bg);z-index:1}
  .ec-panel .ec-section button{min-height:40px}
 }
+[data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) > :is(p, ul, ol, blockquote) {
+  font-family: "LumiChat Pretendard","Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif !important;
+  font-size: calc(16px * var(--lumiverse-font-scale, 1)) !important;
+  font-weight: 400;
+  line-height: 1.5 !important;
+  letter-spacing: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+[data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) :is(em, [class*="_proseItalic_"]) {
+  font-style: normal !important;
+  line-height: 1.6 !important;
+}
+
+[data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) [class*="_proseDialogue_"] {
+  font-weight: inherit !important;
+  line-height: 1.5;
+}
+
+[data-easy-chat] [data-chat-scroll] :is([data-component="BubbleMessage"], [data-component="MinimalMessage"]):is([data-part="character"], [data-part="streaming"]) [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) > p:not(:last-child) {
+  margin-bottom: 1.25em !important;
+}
+
+/* Chat fences only. Leave inline code, cards and the prompt editor alone. */
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] {
+  --ec-code-size:calc(14px * var(--lumiverse-font-scale,1));
+  --ec-code-line:calc(20px * var(--lumiverse-font-scale,1));
+  border:0!important;border-radius:0!important;background:transparent!important;
+  box-shadow:none!important;backdrop-filter:none!important;overflow:visible;
+  margin:0!important;padding:0!important;min-width:0;max-width:100%;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"]:not(:last-child) {
+  margin-bottom:calc(20px * var(--lumiverse-font-scale,1))!important;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] > [class*="_codeHeader_"] {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  box-sizing:border-box;min-height:36px;padding:0 16px!important;
+  border:0!important;border-radius:12px 12px 0 0;background:#42413d!important;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [class*="_codeLang_"] {
+  font:600 var(--ec-code-size)/1 "LumiChat Pretendard","Pretendard","Apple SD Gothic Neo",system-ui,sans-serif!important;
+  color:#85837d!important;text-transform:uppercase;letter-spacing:normal!important;
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy] {
+  opacity:1!important;display:flex;align-items:center;justify-content:center;position:relative;
+  padding:2px!important;margin:0;box-sizing:border-box;flex:none;gap:0;
+  height:20px;width:20px;min-width:0;min-height:0;border:none;border-radius:4px;
+  color:#85837d;background:transparent;cursor:pointer;touch-action:manipulation;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy]::before {
+  content:"";position:absolute;inset:-8px;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy] svg {
+  height:16px;width:16px;flex:none;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy] span {
+  position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy]:is(:hover,:focus-visible) {color:#e1e4e8}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy]:focus-visible {outline:2px solid #e1e4e8}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] [class*="_codeCopied_"] {color:#7ee787!important}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] > pre,
+[data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"],[data-message-prose]) > code {
+  display:block;box-sizing:border-box;max-width:100%;overflow:auto;
+  border:0!important;border-radius:0 0 12px 12px!important;margin:0!important;
+  padding:16px!important;background:#242321!important;box-shadow:none!important;
+  font:400 calc(14px * var(--lumiverse-font-scale,1))/calc(20px * var(--lumiverse-font-scale,1)) monospace!important;
+  color:#e1e4e8!important;letter-spacing:normal;white-space:pre-wrap!important;
+  overflow-wrap:break-word!important;word-break:break-all!important;tab-size:8;
+}
+[data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"],[data-message-prose]) > code {
+  border-radius:12px!important;margin-bottom:1.25rem!important;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] > pre > code {
+  display:inline;padding:0!important;border:0!important;background:transparent!important;
+  font:inherit!important;color:inherit!important;letter-spacing:inherit!important;
+  white-space:inherit!important;overflow-wrap:inherit!important;word-break:inherit!important;tab-size:inherit;
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] :is(.hljs-keyword,.hljs-selector-tag,.hljs-type,.hljs-literal) {color:#f97583}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] :is(.hljs-string,.hljs-regexp,.hljs-addition) {color:#9ecbff}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] :is(.hljs-title,.hljs-built_in) {color:#b392f0}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] :is(.hljs-attr,.hljs-attribute,.hljs-variable) {color:#79b8ff}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] :is(.hljs-comment,.hljs-quote) {color:#6a737d}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"] .hljs-number {color:#ffab70}
+[data-easy-chat] [data-component="MessageContent"] [data-ec-info] [class*="_codeLang_"] {
+  font-size:0!important;
+}
+[data-easy-chat] [data-component="MessageContent"] [data-ec-info] [class*="_codeLang_"]::after {
+  content:"INFO";font-size:var(--ec-code-size);line-height:1;vertical-align:top;
+}
+[data-easy-chat] [data-component="MessageContent"] [data-ec-round]::before {
+  content:attr(data-ec-round);display:block;
+  font:400 calc(16px * var(--lumiverse-font-scale,1))/1.5 "LumiChat Pretendard","Pretendard",system-ui,sans-serif;
+  margin:0 0 var(--ec-code-line);color:inherit;
+}
+/* Only the original title row is clipped. Native copy still reads the unmodified code. */
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-inline-title] > pre > code {
+  display:block;clip-path:inset(var(--ec-code-line) 0 0);
+  margin-top:calc(-1 * var(--ec-code-line));
+}
+[data-easy-chat] [data-component="MessageContent"] [data-ec-info] pre code span[class^="hljs-"] {color:inherit}
+::highlight(ec-code-numbers) {color:#ffab70}
+
 `;
+function readingStyles(ctx){
+ if(!ctx.assets?.url)return '';
+ return [['regular',400],['semibold',600]].map(([name,weight])=>{
+  const url=ctx.assets.url('pretendard-'+name+'.woff2');
+  return '@font-face{font-family:"LumiChat Pretendard";font-weight:'+weight+';font-style:normal;font-display:swap;src:url("'+url+'") format("woff2")}';
+ }).join('\n');
+}
+
+// Decorations stay outside the message text. The native copy and edit paths
+// continue to see the exact Markdown and the original first line.
+function codeMarks(){
+ const ranges=typeof Highlight==='function'&&typeof CSS!=='undefined'&&CSS.highlights?new Highlight():null;
+ if(ranges)CSS.highlights.set('ec-code-numbers',ranges);
+ function dispose(){
+  if(ranges&&CSS.highlights.get('ec-code-numbers')===ranges)CSS.highlights.delete('ec-code-numbers');
+  ranges?.clear();
+ }
+ function watch(card){
+  const tracked=new Map();
+  const selector='[data-component="MessageContent"] [class*="_codeBlock_"]';
+  function clear(box){
+   for(const item of tracked.get(box)?.marks||[])ranges?.delete(item);
+   tracked.delete(box);
+   for(const key of ['ecRound','ecInfo','ecInlineTitle'])delete box.dataset[key];
+  }
+  function refresh(){
+   const here=new Set(card.querySelectorAll(selector));
+   for(const box of tracked.keys())if(!here.has(box))clear(box);
+   for(const box of here){
+    const code=box.querySelector(':scope > pre > code');
+    const label=box.querySelector(':scope > [class*="_codeHeader_"] > [class*="_codeLang_"]');
+    if(!code||!label){clear(box);continue}
+    const text=code.textContent||'',lang=label.textContent.trim();
+    const last=tracked.get(box);
+    if(last&&last.code===code&&last.lang===lang&&last.text===text&&last.first===code.firstChild&&
+       last.info===box.hasAttribute('data-ec-info')&&last.inline===box.hasAttribute('data-ec-inline-title')&&
+       last.round===box.dataset.ecRound)continue;
+    clear(box);
+    const plain=/^(text|txt|plain(?:text)?|info)?$/i.test(lang);
+    const heading=/^\s*(?:🌐\uFE0F?\s*\[?\s*(\d{1,10})\s*\]?\s*)?INFO\s*$/i;
+    const header=lang.match(heading),end=text.indexOf('\n');
+    const first=plain&&end>0&&end<48?text.slice(0,end).match(heading):null;
+    const inline=!!first,info=!!(header||first);
+    const turn=first?.[1]||header?.[1],round=turn?'🌐'+turn:undefined;
+    if(info)box.dataset.ecInfo='';
+    if(inline)box.dataset.ecInlineTitle='';
+    if(round)box.dataset.ecRound=round;
+    const marks=[];
+    tracked.set(box,{code,first:code.firstChild,text,lang,marks,round,info,inline});
+    if(!ranges||(!plain&&!info)||text.length>48000)continue;
+    const walker=document.createTreeWalker(code,4);
+    let offset=0;
+    for(let node=walker.nextNode();node&&marks.length<512;node=walker.nextNode()){
+     const value=node.nodeValue||'';
+     for(const m of value.matchAll(/\b\d+(?:\.\d+)?\b/g)){
+      if(inline&&offset+m.index<end)continue;
+      const r=document.createRange();
+      r.setStart(node,m.index);r.setEnd(node,m.index+m[0].length);
+      marks.push(r);ranges.add(r);
+      if(marks.length>=512)break;
+     }
+     offset+=value.length;
+    }
+   }
+  }
+  refresh();
+  const observer=new MutationObserver(changes=>{
+   if(changes.some(c=>c.target.parentElement?.closest('[data-component="MessageContent"]')||
+     c.target.matches?.('[data-component="MessageContent"]')||
+     [...c.addedNodes,...c.removedNodes].some(n=>n.nodeType===1&&(n.matches('[data-component="MessageContent"]')||n.querySelector('[data-component="MessageContent"]')))))refresh();
+  });
+  observer.observe(card,{subtree:true,childList:true,characterData:true});
+  return ()=>{observer.disconnect();for(const box of tracked.keys())clear(box)};
+ }
+ return {watch,dispose};
+}
+
 const paths = {
  moon:'M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z',
  sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
@@ -1002,7 +1184,8 @@ export function setup(ctx){
  const current=()=>ctx.messages.getLatestMessageId();
  const viewOf=el=>el.closest('[data-component="ChatView"]');
  const latestInput=row=>[...inputs].find(i=>i.view===row.view&&i.area.isConnected&&i.row.isConnected);
- const removeCSS=ctx.dom.addStyle(css);
+ const removeCSS=ctx.dom.addStyle(readingStyles(ctx)+css);
+ const marks=codeMarks();off.push(marks.dispose);
  const ticket=attachReceiptSkin(ctx);off.push(()=>ticket.dispose());
  // Only use the host's swipe controls, never the destructive composer action.
  // Ignore lookalikes rendered inside message prose or installed decorators.
@@ -1416,6 +1599,7 @@ export function setup(ctx){
    regen.hidden=!show||!input.action('regen')||!swipeSlot(card);
    moreText.hidden=!show||!input.action('continue');
   }
+  const unmark=marks.watch(card);
   const binding={id,view,card,ready,refresh,collapse};
   replies.add(binding);
   // Apply the final layout at mount, before the list measures this row.
@@ -1425,7 +1609,7 @@ export function setup(ctx){
   const before=card.querySelector('[data-spindle-mount="message_body_before"]');
   if(before)observer.observe(before,{subtree:true,childList:true,attributes:true,attributeFilter:['data-view']});
   queue();
-  return ()=>{if(pendingRegen?.source===binding)pendingRegen.cancel();observer.disconnect();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');queue()};
+  return ()=>{if(pendingRegen?.source===binding)pendingRegen.cancel();observer.disconnect();unmark();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');queue()};
  }
  function cleanup(){
   live=false;if(raf)cancelAnimationFrame(raf);
