@@ -482,6 +482,7 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 }
 [data-easy-chat] [data-component="InputArea"][data-easy-input]:has(.ec-panel:not([hidden])){z-index:35!important}
 [data-easy-chat]:has(.ec-panel:not([hidden])) [data-component="ScrollToBottom"]{visibility:hidden!important}
+[data-easy-chat][data-ec-at-tail] [data-component="ScrollToBottom"]{display:none!important;pointer-events:none!important}
 [data-easy-input] > [class*="_actionBar_"],
 [data-easy-input] > [class*="_inputRow_"] > [class*="_attachBtn_"]{display:none!important}
 [data-easy-input]:not([data-easy-slash]) .lsq.strip{display:none!important}
@@ -659,12 +660,12 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 }
 [data-easy-chat] [data-ec-ready] [data-component="SwipeControls"] button{min-width:32px;min-height:32px}
 [data-easy-chat] [data-ec-ready] [data-component="MessageContent"]{
- font-size:calc(16px * var(--lumiverse-font-scale,1))!important;line-height:1.65!important;word-break:normal;
+ font-size:calc(15px * var(--lumiverse-font-scale,1))!important;line-height:1.5!important;word-break:normal;
  --lumiverse-prose-dialogue:var(--ec-text);
  --lumiverse-prose-italic:var(--ec-muted);
 }
 [data-easy-chat] [data-ec-ready] [data-component="MessageContent"] :is([class*="_prose_"],[data-message-prose]) p:not(:last-child){
- margin-bottom:1.1em!important
+ margin-bottom:1em!important
 }
 [data-easy-chat] [data-ec-ready] [data-component="MessageContent"] :is(em,[class*="_proseItalic_"]){
  font-style:normal!important;color:var(--ec-muted)!important
@@ -677,14 +678,15 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
    messages, and dedicated shortcut layouts keep their own backgrounds. */
 [data-ec-paper="sky"]{--ec-paper:#e9fdff;--ec-ink:#09090b;--ec-note:#606b70;--ec-link:#006475}
 [data-ec-paper="lilac"]{--ec-paper:#f4efff;--ec-ink:#251d37;--ec-note:#685e77;--ec-link:#6241a0}
-[data-ec-paper="night"]{--ec-paper:#142c39;--ec-ink:#f1fbff;--ec-note:#b1c9d3;--ec-link:#8fdef1}
+[data-ec-paper="night"]{--ec-paper:#152c2d;--ec-ink:#f6f7f7;--ec-note:#8d9a9e;--ec-link:#92ded3}
+[data-ec-paper="oatmeal"]{--ec-paper:#f4ebda;--ec-ink:#32281e;--ec-note:#706052;--ec-link:#80501f}
 [data-ec-paper="plain"]{--ec-paper:transparent}
 /* The first token may be painted before the action decorator is mounted.
    Both native assistant states own the paper independently of the footer. */
 [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) :is([data-component="MinimalMessage"],[data-component="BubbleMessage"]):is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"]{
  background:var(--ec-paper)!important;color:var(--ec-ink)!important;
  border-radius:4px 20px 20px 20px;box-sizing:border-box;max-width:100%;min-width:0;
- padding:16px 20px;line-height:1.62!important;
+ padding:16px 20px;line-height:1.5!important;
  --ec-text:var(--ec-ink);--ec-muted:var(--ec-note);
  --lumiverse-text:var(--ec-ink);--lumiverse-text-muted:var(--ec-note);--lumiverse-text-dim:var(--ec-note);
  --lumiverse-prose-bold:var(--ec-ink);--lumiverse-prose-italic:var(--ec-note);
@@ -728,7 +730,7 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
  [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready]{padding-inline:7px!important}
  [data-easy-chat] [data-component="MinimalMessage"][data-ec-ready] > [class*="_avatar_"]{left:7px}
  [data-easy-chat][data-ec-paper]:not([data-ec-paper="plain"]) :is([data-component="MinimalMessage"],[data-component="BubbleMessage"]):is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"]{
-  padding:13px 20px 13px clamp(11px,3.7vw,17px);border-radius:4px 17px 17px 17px
+  padding:16px clamp(11px,3.7vw,17px) 13px;border-radius:4px 17px 17px 17px
  }
  [data-easy-chat] [data-ec-ready] [data-component="SwipeControls"] button{min-width:40px;min-height:40px}
  .ec-panel button{min-height:44px}
@@ -744,7 +746,7 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 }
 [data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) > :is(p, ul, ol, blockquote) {
   font-family: "LumiChat Pretendard","Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif !important;
-  font-size: calc(16px * var(--lumiverse-font-scale, 1)) !important;
+  font-size: calc(15px * var(--lumiverse-font-scale, 1)) !important;
   font-weight: 400;
   line-height: 1.5 !important;
   letter-spacing: normal;
@@ -754,7 +756,7 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 
 [data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) :is(em, [class*="_proseItalic_"]) {
   font-style: normal !important;
-  line-height: 1.6 !important;
+  line-height: 1.5 !important;
 }
 
 [data-easy-chat] [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) [class*="_proseDialogue_"] {
@@ -763,7 +765,13 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 }
 
 [data-easy-chat] [data-chat-scroll] :is([data-component="BubbleMessage"], [data-component="MinimalMessage"]):is([data-part="character"], [data-part="streaming"]) [data-component="MessageContent"] :is([class*="_prose_"], [data-message-prose]) > p:not(:last-child) {
-  margin-bottom: 1.25em !important;
+  margin-bottom: 1em !important;
+}
+[data-easy-chat]:is([data-ec-paper="night"],[data-ec-paper="oatmeal"]) :is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"] :is(em,[class*="_proseItalic_"]) {
+  font-style:normal!important;color:var(--ec-note)!important;
+}
+[data-easy-chat]:is([data-ec-paper="night"],[data-ec-paper="oatmeal"]) :is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"] :is([class*="_proseDialogue_"],[class*="_proseDialogue_"] em,[class*="_proseDialogue_"] [class*="_proseItalic_"]) {
+  color:var(--ec-ink)!important;
 }
 
 /* Chat fences only. Leave inline code, cards and the prompt editor alone. */
@@ -831,12 +839,19 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 [data-easy-chat] [data-component="MessageContent"] [data-ec-info] [class*="_codeLang_"] {
   font-size:0!important;
 }
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-info] {
+  --ec-code-line:calc(21.25px * var(--lumiverse-font-scale,1));
+}
+[data-easy-chat] [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-info] > pre {
+  font:400 calc(14.5px * var(--lumiverse-font-scale,1))/var(--ec-code-line) "LumiChat Pretendard","Pretendard",system-ui,sans-serif!important;
+  padding:18px 16px!important;
+}
 [data-easy-chat] [data-component="MessageContent"] [data-ec-info] [class*="_codeLang_"]::after {
   content:"INFO";font-size:var(--ec-code-size);line-height:1;vertical-align:top;
 }
 [data-easy-chat] [data-component="MessageContent"] [data-ec-round]::before {
   content:attr(data-ec-round);display:block;
-  font:400 calc(16px * var(--lumiverse-font-scale,1))/1.5 "LumiChat Pretendard","Pretendard",system-ui,sans-serif;
+  font:400 calc(15px * var(--lumiverse-font-scale,1))/1.5 "LumiChat Pretendard","Pretendard",system-ui,sans-serif;
   margin:0 0 var(--ec-code-line);color:inherit;
 }
 /* Only the original title row is clipped. Native copy still reads the unmodified code. */
@@ -845,7 +860,9 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
   margin-top:calc(-1 * var(--ec-code-line));
 }
 [data-easy-chat] [data-component="MessageContent"] [data-ec-info] pre code span[class^="hljs-"] {color:inherit}
-::highlight(ec-code-numbers) {color:#ffab70}
+[data-easy-chat] code::highlight(ec-code-numbers) {color:#ffab70}
+[data-easy-chat] code::highlight(ec-info-date) {color:#f4d1a1}
+[data-easy-chat] code::highlight(ec-info-place) {color:#8bd9c1}
 
 `;
 function readingStyles(ctx){
@@ -859,17 +876,25 @@ function readingStyles(ctx){
 // Decorations stay outside the message text. The native copy and edit paths
 // continue to see the exact Markdown and the original first line.
 function codeMarks(){
- const ranges=typeof Highlight==='function'&&typeof CSS!=='undefined'&&CSS.highlights?new Highlight():null;
- if(ranges)CSS.highlights.set('ec-code-numbers',ranges);
+ const registry=typeof Highlight==='function'&&typeof CSS!=='undefined'&&CSS.highlights;
+ const layers=new Map();
+ function layer(name){
+  if(!registry)return null;
+  const marks=new Highlight();
+  layers.set(name,marks);registry.set(name,marks);return marks;
+ }
+ const ranges=layer('ec-code-numbers'),dates=layer('ec-info-date'),places=layer('ec-info-place');
  function dispose(){
-  if(ranges&&CSS.highlights.get('ec-code-numbers')===ranges)CSS.highlights.delete('ec-code-numbers');
-  ranges?.clear();
+  for(const [name,marks] of layers){
+   if(registry.get(name)===marks)registry.delete(name);
+   marks.clear();
+  }
  }
  function watch(card){
   const tracked=new Map();
   const selector='[data-component="MessageContent"] [class*="_codeBlock_"]';
   function clear(box){
-   for(const item of tracked.get(box)?.marks||[])ranges?.delete(item);
+   for(const [layer,item] of tracked.get(box)?.marks||[])layer.delete(item);
    tracked.delete(box);
    for(const key of ['ecRound','ecInfo','ecInlineTitle'])delete box.dataset[key];
   }
@@ -898,18 +923,35 @@ function codeMarks(){
     const marks=[];
     tracked.set(box,{code,first:code.firstChild,text,lang,marks,round,info,inline});
     if(!ranges||(!plain&&!info)||text.length>48000)continue;
+    // Match entire fields before assigning text ranges. A syntax highlighter
+    // can split a single line across several nodes while a reply is growing.
+    const spans=[];
+    const firstBody=inline?end+1:0;
+    const tokens=info
+     ? /(?:^[ \t]*『[^』\r\n]*(?:』|$))|(?:^[ \t]*[▸▹▶►•‣·∙●▪][ \t]*[^\r\n:：]{1,80}?(?=[ \t]*[:：]))|\b\d+(?:\.\d+)?\b/gm
+     : /\b\d+(?:\.\d+)?\b/g;
+    for(const m of text.matchAll(tokens)){
+     if(m.index<firstBody)continue;
+     const value=m[0].trimStart();
+     const layer=value.startsWith('『')?dates:/^\d/.test(value)?ranges:places;
+     spans.push({start:m.index,end:m.index+m[0].length,layer});
+     if(spans.length>=512)break;
+    }
     const walker=document.createTreeWalker(code,4);
-    let offset=0;
-    for(let node=walker.nextNode();node&&marks.length<512;node=walker.nextNode()){
-     const value=node.nodeValue||'';
-     for(const m of value.matchAll(/\b\d+(?:\.\d+)?\b/g)){
-      if(inline&&offset+m.index<end)continue;
-      const r=document.createRange();
-      r.setStart(node,m.index);r.setEnd(node,m.index+m[0].length);
-      marks.push(r);ranges.add(r);
-      if(marks.length>=512)break;
+    let offset=0,i=0;
+    for(let node=walker.nextNode();node&&i<spans.length;node=walker.nextNode()){
+     const limit=offset+node.length;
+     while(i<spans.length&&spans[i].start<limit){
+      const s=spans[i];
+      if(limit>offset){
+       const r=document.createRange();
+       r.setStart(node,Math.max(0,s.start-offset));r.setEnd(node,Math.min(node.length,s.end-offset));
+       marks.push([s.layer,r]);s.layer.add(r);
+      }
+      if(s.end>limit)break;
+      i++;
      }
-     offset+=value.length;
+     offset=limit;
     }
    }
   }
@@ -961,7 +1003,7 @@ const cell='[data-component="MinimalMessage"],[data-component="BubbleMessage"]';
 const menuNames={home:'홈',regen:'재생성',continue:'계속 쓰기',oneliner:'대리 작성',persona:'페르소나',connections:'연결 전환',connectionsPicker:'연결 선택기',lorebook:'로어북',addons:'페르소나 애드온',guides:'유도 생성',quickReplies:'빠른 답장',tools:'채팅 도구',extras:'부가 기능',selectMessages:'메시지 선택',promptVariables:'프롬프트 변수',altFields:'대체 필드'};
 const writingIds=['quickReplies','oneliner','guides'];
 const paperKey='lumi_chat_easy:paper:v1';
-const papers={sky:'하늘',lilac:'라일락',night:'밤바다',plain:'기본'};
+const papers={sky:'하늘',lilac:'라일락',oatmeal:'오트밀',night:'밤바다',plain:'기본'};
 function loadPaper(){
  try{
   const value=window.localStorage.getItem(paperKey);
@@ -1177,6 +1219,71 @@ function followKeyboard(view,area,enabled,chatKey){
   stop();area.removeEventListener(activation,start,true);
   area.removeEventListener('focusin',schedule);area.removeEventListener('focusout',blur);
  };
+}
+// The host may keep its button mounted after a virtual list resize or a
+// keyboard dismissal. Only suppress that local button. Never move the list.
+function watchChatEnd(view,area,latest){
+ const dock=area.parentElement,viewport=window.visualViewport;
+ let list=null,space=null,frame=0,stopped=false;
+ const schedule=()=>{
+  if(!frame&&!stopped)frame=requestAnimationFrame(measure);
+ };
+ const size=new ResizeObserver(schedule);
+ const structure=new MutationObserver(schedule);
+ const rows=new MutationObserver(schedule);
+ function bind(el,box){
+  list?.removeEventListener('scroll',schedule);
+  size.disconnect();rows.disconnect();
+  list=el;space=box;
+  size.observe(area);
+  if(list){
+   list.addEventListener('scroll',schedule,{passive:true});
+   size.observe(list);
+   rows.observe(list,{childList:true});
+   if(space){size.observe(space);rows.observe(space,{childList:true})}
+  }
+ }
+ function atEnd(){
+  if(!list?.clientHeight||!view.hasAttribute('data-easy-chat'))return false;
+  if(list.scrollHeight-list.clientHeight-list.scrollTop<=48)return true;
+  // The safe zone after the last message may outlive the on-screen
+  // keyboard. Check the end sentinel, not the last recycled row in view.
+  const tail=list.querySelector('[data-virtual-index][data-item-type="bottom"]');
+  let edge=tail;
+  if(!edge){
+   const id=latest();
+   const last=space?.lastElementChild;
+   if(!id||last?.dataset.messageId!==id||!last.hasAttribute('data-virtual-index'))return false;
+   edge=last;
+  }
+  const rect=list.getBoundingClientRect(),input=area.getBoundingClientRect();
+  let limit=rect.bottom;
+  if(input.height>0&&input.top>rect.top)limit=Math.min(limit,input.top);
+  const bottom=edge.getBoundingClientRect().bottom;
+  return bottom>rect.top&&bottom<=limit+12;
+ }
+ function measure(){
+  frame=0;
+  if(stopped||!area.isConnected)return;
+  const el=dock.querySelector(':scope > [data-component="MessageList"],:scope > [data-chat-scroll="true"]')||
+   view.querySelector('[data-chat-scroll="true"]');
+  const box=el?.querySelector(':scope > [class*="_virtualSpace_"]')||
+   el?.querySelector('[data-virtual-index]')?.parentElement||null;
+  if(el!==list||box!==space)bind(el,box);
+  flag(view,'data-ec-at-tail',atEnd());
+ }
+ structure.observe(dock,{childList:true,attributes:true,attributeFilter:['style']});
+ window.addEventListener('lumiverse:keyboard-viewport',schedule);
+ viewport?.addEventListener('resize',schedule);
+ schedule();
+ return {schedule,stop(){
+  stopped=true;cancelAnimationFrame(frame);
+  list?.removeEventListener('scroll',schedule);
+  structure.disconnect();rows.disconnect();size.disconnect();
+  window.removeEventListener('lumiverse:keyboard-viewport',schedule);
+  viewport?.removeEventListener('resize',schedule);
+  view.removeAttribute('data-ec-at-tail');
+ }};
 }
 export function setup(ctx){
  const off=[], inputs=new Set(), replies=new Set(),heads=new Map();
@@ -1483,6 +1590,7 @@ export function setup(ctx){
    const on=active&&good;
    row.hidden=!on;restore.hidden=on;
    flag(area,'data-easy-input',on);flag(view,'data-easy-chat',on);
+   chatEnd.schedule();
    if(on&&view.dataset.ecPaper!==paper)view.dataset.ecPaper=paper;
    if(!on)delete view.dataset.ecPaper;
    const {head,writing}=heads.get(area)||{};
@@ -1530,12 +1638,13 @@ export function setup(ctx){
   const ro=new ResizeObserver(dimensions);ro.observe(nativeRow);ro.observe(area);
   const unwatchKeyboard=followKeyboard(view,area,()=>live&&active&&area.hasAttribute('data-easy-input'),()=>ctx.composer?.getState?.()?.chatId||current());
   const unguardSwipes=guardBodySwipes(view);
+  const chatEnd=watchChatEnd(view,area,current);
   window.visualViewport?.addEventListener('resize',dimensions);
   const binding={area,view,row,action,dismiss,refresh,closeTool};
   inputs.add(binding);dimensions();queue();
   return ()=>{
    if(pendingRegen?.input===binding)pendingRegen.cancel();
-   inputs.delete(binding);unwatchKeyboard();unguardSwipes();observer.disconnect();ro.disconnect();dismiss();
+   inputs.delete(binding);chatEnd.stop();unwatchKeyboard();unguardSwipes();observer.disconnect();ro.disconnect();dismiss();
    document.removeEventListener('pointerdown',outside,true);
    document.removeEventListener('keydown',esc,true);
    window.visualViewport?.removeEventListener('resize',dimensions);
