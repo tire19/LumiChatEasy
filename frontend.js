@@ -678,7 +678,6 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 /* Paper belongs only to the AI's native body. Editors, receipts, user
    messages, and dedicated shortcut layouts keep their own backgrounds. */
 [data-ec-paper="sky"]{--ec-paper:#e9fdff;--ec-ink:#09090b;--ec-note:#606b70;--ec-link:#006475}
-[data-ec-paper="lilac"]{--ec-paper:#f4efff;--ec-ink:#251d37;--ec-note:#685e77;--ec-link:#6241a0}
 [data-ec-paper="night"]{--ec-paper:#152c2d;--ec-ink:#f6f7f7;--ec-note:#8d9a9e;--ec-link:#92ded3}
 [data-ec-paper="oatmeal"]{--ec-paper:#f4ebda;--ec-ink:#32281e;--ec-note:#706052;--ec-link:#80501f}
 [data-ec-paper="plain"]{--ec-paper:transparent}
@@ -895,16 +894,12 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-easy-input] > [class*="_panel_"]:has(textarea[name="authors-note"]) select option{
  color:var(--paw-text);background:var(--paw-ui)
 }
-.ec-panel .ec-animals.ec-pages{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .ec-panel .ec-pages button[hidden]{display:none!important}
-.ec-panel .ec-pages:has(button[hidden]){grid-template-columns:repeat(5,minmax(0,1fr))}
 .ec-panel .ec-animals.ec-pages .ec-chip{height:19px;width:19px;box-shadow:inset 0 0 0 1px #ffffff43}
 .ec-panel .ec-pages button[data-page="plain"] .ec-chip,.ec-panel .ec-old-paper [data-ec-paper="plain"]{
  background:linear-gradient(135deg,transparent 45%,var(--ec-muted) 47% 53%,transparent 55%)
 }
 .ec-panel .ec-animals.ec-pages button{gap:5px;min-height:48px}
-[data-ec-narrow] .ec-panel .ec-animals.ec-pages{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-[data-ec-narrow] .ec-panel .ec-animals.ec-pages button{flex-direction:row;min-height:42px;font-size:12px;gap:5px}
 [data-ec-narrow] .ec-panel .ec-animals.ec-pages .ec-chip{width:16px;height:16px}
 [data-ec-narrow] .ec-panel .ec-animals.ec-pages button svg{height:11px;width:11px;top:2px;right:2px}
 [data-ec-tight] .ec-panel .ec-animals.ec-pages button{flex-direction:column;font-size:11.5px;min-height:46px;gap:2px}
@@ -914,7 +909,6 @@ dialog.ec-regen-dialog::backdrop{background:#09061580}
 }
 
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"])[data-ec-surface="sky"]{--ec-paper:#e9fdff;--ec-ink:#09090b;--ec-note:#606b70;--ec-link:#006475}
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"])[data-ec-surface="lilac"]{--ec-paper:#f4efff;--ec-ink:#251d37;--ec-note:#685e77;--ec-link:#6241a0}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"])[data-ec-surface="oatmeal"]{--ec-paper:#f4ebda;--ec-ink:#32281e;--ec-note:#706052;--ec-link:#80501f}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"])[data-ec-surface="night"]{--ec-paper:#152c2d;--ec-ink:#f6f7f7;--ec-note:#8d9a9e;--ec-link:#92ded3}
 `;
@@ -949,7 +943,7 @@ function codeMarks(){
   function clear(box){
    for(const [layer,item] of tracked.get(box)?.marks||[])layer.delete(item);
    tracked.delete(box);
-   for(const key of ['ecRound','ecInfo','ecInlineTitle'])delete box.dataset[key];
+   for(const key of ['ecRound','ecInfo','ecInlineTitle','ecLongTurn'])delete box.dataset[key];
   }
   function refresh(){
    const here=new Set(card.querySelectorAll(selector));
@@ -973,6 +967,7 @@ function codeMarks(){
     if(info)box.dataset.ecInfo='';
     if(inline)box.dataset.ecInlineTitle='';
     if(round)box.dataset.ecRound=round;
+    box.toggleAttribute('data-ec-long-turn',!!turn&&turn.length>5);
     const marks=[];
     tracked.set(box,{code,first:code.firstChild,text,lang,marks,round,info,inline});
     if(!ranges||(!plain&&!info)||text.length>48000)continue;
@@ -1056,11 +1051,12 @@ const cell='[data-component="MinimalMessage"],[data-component="BubbleMessage"]';
 const menuNames={home:'홈',regen:'재생성',continue:'계속 쓰기',oneliner:'대리 작성',persona:'페르소나',connections:'연결 전환',connectionsPicker:'연결 선택기',lorebook:'로어북',addons:'페르소나 애드온',guides:'유도 생성',quickReplies:'빠른 답장',tools:'채팅 도구',extras:'부가 기능',selectMessages:'메시지 선택',promptVariables:'프롬프트 변수',altFields:'대체 필드'};
 const writingIds=['quickReplies','oneliner','guides'];
 const paperKey='lumi_chat_easy:paper:v1';
-const papers={sky:'하늘',lilac:'라일락',oatmeal:'오트밀',night:'밤바다',plain:'기본'};
+const papers={sky:'하늘',oatmeal:'오트밀',night:'밤바다',plain:'기본'};
 function loadPaper(){
  try{
   const value=window.localStorage.getItem(paperKey);
   if(Object.hasOwn(papers,value))return value;
+  if(value==='lilac')return 'plain';
  }catch{}
  return 'sky';
 }
@@ -1323,7 +1319,9 @@ function watchChatEnd(view,area,latest){
   const box=el?.querySelector(':scope > [class*="_virtualSpace_"]')||
    el?.querySelector('[data-virtual-index]')?.parentElement||null;
   if(el!==list||box!==space)bind(el,box);
-  flag(view,'data-ec-at-tail',atEnd());
+  const tail=atEnd();flag(view,'data-ec-at-tail',tail);
+  // The companion must not overlap a visible answer while reading older turns.
+  flag(view,'data-ec-nest',tail&&list&&list.scrollHeight-list.clientHeight-list.scrollTop<=2);
  }
  structure.observe(dock,{childList:true,attributes:true,attributeFilter:['style']});
  window.addEventListener('lumiverse:keyboard-viewport',schedule);
@@ -1335,10 +1333,10 @@ function watchChatEnd(view,area,latest){
   structure.disconnect();rows.disconnect();size.disconnect();
   window.removeEventListener('lumiverse:keyboard-viewport',schedule);
   viewport?.removeEventListener('resize',schedule);
-  view.removeAttribute('data-ec-at-tail');
+  view.removeAttribute('data-ec-at-tail');view.removeAttribute('data-ec-nest');
  }};
 }
-const animalThemes={cat:'고양이 창가',field:'들꽃 소풍',sea:'수달의 별밤'};
+const animalThemes={cat:'가디안의 창가',field:'이브이의 소풍',sea:'등꽃 아래 별밤'};
 const animalKey='lumi_chat_easy:animals:v1:';
 function loadAnimal(part){
  try{
@@ -1355,9 +1353,11 @@ function animalStyles(ctx){
  try{
   let rules='';
   for(const id of Object.keys(animalThemes)){
-   const asset=what=>'url("'+ctx.assets.url('paw-'+id+'-'+what+'.png')+'")';
-   rules+='[data-easy-chat][data-ec-paper="'+id+'"],.ec-panel [data-swatch="'+id+'"]{--ec-scene:'+asset('scene')+';--ec-sides:'+asset('sides')+';--ec-pal:'+asset('pal')+';--ec-trail:'+asset('trail')+'}';
-   rules+='#mari-token-receipt[data-ec-critters="'+id+'"],.ec-panel [data-swatch="'+id+'"]{--ec-animal-icons:'+asset('icons')+'}';
+   const image=file=>'url("'+ctx.assets.url(file)+'")';
+   const asset=what=>image('season-'+id+'-'+what+'.png');
+   rules+='[data-easy-chat][data-ec-paper="'+id+'"],.ec-panel [data-swatch="'+id+'"]{--ec-scene:'+image('lumi-seasons-v1.webp')+';--ec-sides:'+asset('sides')+';--ec-pal:'+asset('pal')+';--ec-trail:'+asset('trail')+'}';
+   rules+='@media (max-resolution:1.4dppx){[data-easy-chat][data-ec-paper="'+id+'"],.ec-panel [data-swatch="'+id+'"]{--ec-scene:'+image('lumi-seasons-small-v1.webp')+'}}';
+   if(id==='field')rules+='#mari-token-receipt[data-ec-critters="field"]{--ec-animal-icons:'+image('paw-field-icons.png')+'}';
   }
   return rules+animalCSS;
  }catch{return ''}
@@ -1375,11 +1375,7 @@ const animalCSS=`/* Only change the five usage marks. Ticket dimensions, text, b
 #mari-token-receipt[data-ec-critters] .lp-icon.rose{--ec-at:-60px}
 #mari-token-receipt[data-ec-critters] .lp-icon.violet{--ec-at:-80px}
 
-[data-ec-paper="cat"]{--ec-paper:#fffaf3;--ec-ink:#452f29;--ec-note:#795e50;--ec-link:#974936}
-[data-ec-paper="field"]{--ec-paper:#fffdf3;--ec-ink:#344432;--ec-note:#58654f;--ec-link:#376039}
-[data-ec-paper="sea"]{--ec-paper:#212f46;--ec-ink:#fff3dc;--ec-note:#ccd5e2;--ec-link:#a4dfef}
 /* Theme chooser stays in the existing composer menu. */
-.ec-animal-mark{display:block;flex:none;width:20px;height:20px;background:var(--ec-animal-icons) 0 center/100px 20px no-repeat}
 .ec-panel:has(.ec-animals){grid-template-columns:1fr}
 .ec-panel .ec-animals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;grid-column:1/-1}
 .ec-panel .ec-animals button{position:relative;flex-direction:column;justify-content:center;padding:6px 3px;gap:4px;
@@ -1387,9 +1383,6 @@ const animalCSS=`/* Only change the five usage marks. Ticket dimensions, text, b
 .ec-panel .ec-animals button[aria-pressed="true"]{border-color:var(--ec-accent);background:var(--ec-wash)}
 .ec-panel .ec-animals button[aria-pressed="false"] svg{display:none}
 .ec-panel .ec-animals button svg{position:absolute;right:4px;top:4px;color:var(--ec-bg);background:var(--ec-accent);border-radius:50%;width:14px;height:14px;padding:1px}
-.ec-panel .ec-animals .ec-animal-mark{flex-basis:24px;width:min(100px,100%);height:24px;background-position:center;background-size:contain}
-.ec-panel .ec-animals .ec-scenery{display:block;width:100%;height:39px;flex:none;
- background:var(--ec-scene) center center/contain no-repeat;border-radius:6px}
 .ec-panel .ec-animals .ec-original{display:grid;place-items:center;height:24px;color:var(--ec-muted);font-weight:700;letter-spacing:2px}
 .ec-panel .ec-animals .ec-old-paper{height:39px;display:grid;place-items:center}
 .ec-panel .ec-animals .ec-old-paper .ec-chip{width:25px;height:25px}
@@ -1475,37 +1468,6 @@ const animalCSS=`/* Only change the five usage marks. Ticket dimensions, text, b
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-easy-input] .ec-panel{background:var(--paw-ui);box-shadow:0 6px 28px #130f2138}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-easy-input] :is(.ec-panel,.ec-row) button:focus-visible{outline:2px solid var(--paw-key);outline-offset:-2px}
 
-/* The three independently selectable sets use the same illustrated shapes
-   and separate inks for light paper and night reading. */
-[data-easy-chat][data-ec-paper="cat"]{
- --ec-paper:#fffaf3;--ec-ink:#452f29;--ec-note:#795e50;--ec-link:#974936;
- --paw-ui:#fff9f1;--paw-text:#49342e;--paw-soft:#795b4c;--paw-chip:#f6e8db;
- --paw-key:#9d4930;--paw-send:#674436;--paw-over:#854d37;--paw-on:#fff9ef;
- --paw-user:#f8e6d9;--paw-band:#f6eee3;--paw-band-text:#513930;--paw-light:#964029;
- --paw-rim:#e1cdb9;--paw-head:#f3dfcd;--paw-code:#fff4e6;--paw-code-text:#4e372d;--paw-label:#673f30;
- --paw-date:#904129;--paw-place:#37664e;--paw-num:#a14425;--paw-string:#476b37;--paw-keyword:#96405f;--paw-comment:#796154
-}
-[data-easy-chat][data-ec-paper="field"]{
- --ec-paper:#fffdf3;--ec-ink:#344432;--ec-note:#58654f;--ec-link:#376039;
- --paw-ui:#fffdf2;--paw-text:#344532;--paw-soft:#506547;--paw-chip:#e8efd7;
- --paw-key:#3d683d;--paw-send:#48623d;--paw-over:#315432;--paw-on:#fffef3;
- --paw-user:#e5ebce;--paw-band:#eff1e1;--paw-band-text:#394c37;--paw-light:#886027;
- --paw-rim:#cdd8b7;--paw-head:#dfe9cc;--paw-code:#f5f7e9;--paw-code-text:#354735;--paw-label:#38583c;
- --paw-date:#965023;--paw-place:#24704f;--paw-num:#9b4929;--paw-string:#2c6742;--paw-keyword:#994357;--paw-comment:#596e4f
-}
-[data-easy-chat][data-ec-paper="sea"]{
- --ec-paper:#212f46;--ec-ink:#fff3dc;--ec-note:#ccd5e2;--ec-link:#a4dfef;
- --paw-ui:#23334d;--paw-text:#fbf2e3;--paw-soft:#c4d3e6;--paw-chip:#354765;
- --paw-key:#fbdba1;--paw-send:#f6d59c;--paw-over:#ffe5b8;--paw-on:#293046;
- --paw-user:#354663;--paw-band:#19253b;--paw-band-text:#f7eddd;--paw-light:#ffde9a;
- --paw-rim:#425873;--paw-head:#354965;--paw-code:#18263c;--paw-code-text:#f0f4ff;--paw-label:#ffe7b5;
- --paw-date:#ffde90;--paw-place:#9de6e7;--paw-num:#ffc28e;--paw-string:#a0eada;--paw-keyword:#d7bfff;--paw-comment:#b4c5d8
-}
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-lumiverse-surface="chat-column"]{background:var(--paw-band)}
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-chat-scroll="true"]{
- background:var(--paw-band) var(--ec-sides) center top / 106px 128px repeat;
- scrollbar-color:var(--paw-rim) transparent
-}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-ready]:is([data-part="character"],[data-part="streaming"]) [data-component="MessageContent"]:not(:has(.lsc-look[data-view="styled"])){
  border-radius:18px 18px 0 0!important;
  box-shadow:inset 1px 0 var(--paw-rim),inset -1px 0 var(--paw-rim),inset 0 1px var(--paw-rim)!important
@@ -1542,25 +1504,99 @@ const animalCSS=`/* Only change the five usage marks. Ticket dimensions, text, b
  margin-top:calc(12px * var(--lumiverse-font-scale,1))!important
 }
 
-/* The number and illustration occupy just the existing title line + gap.
-   A message with no turn number gets neither art nor a reserved strip. */
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-round]{
- position:relative;--turn-height:calc(22.5px * var(--lumiverse-font-scale,1) + var(--ec-code-line));
- --friends-width:min(100% - 6.5em, calc(var(--turn-height) * 5.04))
+/* One atlas is shared by the preview tiles, INFO line and the companion.
+   The original storage keys keep each reader's window, picnic or night setting. */
+[data-ec-paper="cat"],.ec-panel [data-swatch="cat"]{
+ --ec-paper:#fffbf6;--ec-ink:#483331;--ec-note:#835d5b;--ec-link:#974b61;
+ --paw-ui:#fffaf6;--paw-text:#483331;--paw-soft:#835d5b;--paw-chip:#f8e6e3;
+ --paw-key:#974b61;--paw-send:#aa5669;--paw-over:#95465b;--paw-on:#fff8f5;
+ --paw-user:#fbe3e3;--paw-band:#f6e7df;--paw-band-text:#563631;--paw-light:#905063;
+ --paw-rim:#e5c8be;--paw-head:#f5e3dc;--paw-code:#fff6ef;--paw-code-text:#483331;--paw-label:#905063;
+ --paw-date:#905063;--paw-place:#47715b;--paw-num:#994456;--paw-string:#48705c;--paw-keyword:#97405b;--paw-comment:#796154;
+ --paw-wall:linear-gradient(169deg,#f6e7df 1%,#faf2e8 46%,#f6e5e3 97%);
+ --scene-y:33.57%;--sprite-x:48.79%;--sprite-width:338.98%;--sprite-ratio:370/306;
 }
+[data-ec-paper="field"],.ec-panel [data-swatch="field"]{
+ --ec-paper:#fffdf4;--ec-ink:#3c3526;--ec-note:#616a42;--ec-link:#496934;
+ --paw-ui:#fffdf4;--paw-text:#3c3526;--paw-soft:#616a42;--paw-chip:#e8efd7;
+ --paw-key:#47623a;--paw-send:#567541;--paw-over:#415f31;--paw-on:#fffcf1;
+ --paw-user:#e4edce;--paw-band:#eef1db;--paw-band-text:#394632;--paw-light:#875528;
+ --paw-rim:#c9d6af;--paw-head:#e3edce;--paw-code:#f6f7e8;--paw-code-text:#3c3526;--paw-label:#47623a;
+ --paw-date:#47623a;--paw-place:#44683d;--paw-num:#954821;--paw-string:#2c6742;--paw-keyword:#994357;--paw-comment:#596e4f;
+ --paw-wall:linear-gradient(151deg,#eef1db 2%,#f3f3e4 51%,#e7eccc 95%);
+ --scene-y:62.63%;--sprite-x:100%;--sprite-width:291.63%;--sprite-ratio:430/306;
+}
+[data-ec-paper="sea"],.ec-panel [data-swatch="sea"]{
+ --ec-paper:#202f48;--ec-ink:#f4f2fc;--ec-note:#c0cfe7;--ec-link:#a4e5dd;
+ --paw-ui:#1b2b44;--paw-text:#f4f2fc;--paw-soft:#c0cfe7;--paw-chip:#314664;
+ --paw-key:#ffda93;--paw-send:#ffda93;--paw-over:#ffe5ac;--paw-on:#352b33;
+ --paw-user:#304464;--paw-band:#1a2842;--paw-band-text:#f4f2fc;--paw-light:#ffda93;
+ --paw-rim:#4c6386;--paw-head:#304766;--paw-code:#182740;--paw-code-text:#f4f2fc;--paw-label:#ffda93;
+ --paw-date:#ffda93;--paw-place:#a4e5dd;--paw-num:#ffc28e;--paw-string:#a0eada;--paw-keyword:#d7bfff;--paw-comment:#b4c5d8;
+ --paw-wall:linear-gradient(155deg,#142642 0%,#202e4f 47%,#302f50 100%);
+ --scene-y:4.31%;--sprite-x:0%;--sprite-width:305.85%;--sprite-ratio:410/306;
+}
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-lumiverse-surface="chat-column"]{background:var(--paw-band) var(--paw-wall)}
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-chat-scroll="true"]{
+ background:var(--ec-sides) center top/368px 400px repeat,var(--paw-wall),var(--paw-band);
+ scrollbar-color:var(--paw-rim) transparent
+}
+[data-easy-chat][data-ec-paper="sea"] [data-spindle-mount="chat_top_dock"]{
+ background:linear-gradient(90deg,var(--paw-ui) 50%,transparent),conic-gradient(#205053 25%,transparent 0 50%,#205053 0 75%,transparent 0) 0 0/26px 26px,var(--paw-ui)!important
+}
+/* The bottom spacer is measured by the host. It leaves room at the end
+   only, including during keyboard resizing. Nothing is drawn over history. */
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-chat-scroll] [data-virtual-index][data-item-type="bottom"]::after{
+ content:"";display:block;height:57px;pointer-events:none
+}
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"])[data-ec-nest] [data-component="InputArea"][data-easy-input]:not([data-lsq-open],[data-easy-slash]):not(:has(.ec-panel:not([hidden]),[data-composer-popover][class*="_popoverSlotOpen_"],textarea[name="authors-note"]))::before{
+ content:"";position:absolute;right:15px;bottom:calc(100% - 4px);height:57px;aspect-ratio:var(--sprite-ratio);
+ background:var(--ec-scene) var(--sprite-x) 97.25%/var(--sprite-width) auto no-repeat;
+ pointer-events:none;user-select:none;z-index:0
+}
+/* Artwork on the right of the turn counter, with no separate banner. */
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-round]{
+ position:relative;--turn-height:calc(60px * var(--lumiverse-font-scale,1));
+ --turn-offset:4.8em;--friends-width:max(0px,min(100% - var(--turn-offset), calc(var(--turn-height) * 4.47)));
+}
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-long-turn]{--turn-offset:8.6em}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-round]::before{
- display:flex;align-items:center;box-sizing:border-box;height:var(--turn-height);padding:0 0 5px 2px;
- margin:0;color:var(--ec-ink);font-weight:600;white-space:nowrap;
- background:var(--ec-scene) right 6px bottom 0/var(--friends-width) auto no-repeat;
- pointer-events:none
+ display:flex;align-items:flex-end;box-sizing:border-box;height:var(--turn-height);padding:0 0 8px 2px;
+ margin:0;color:var(--ec-ink);font-weight:600;white-space:nowrap;pointer-events:none;
+ background:var(--ec-trail) left var(--turn-offset) bottom 2px / max(0px, calc(100% - var(--friends-width) - var(--turn-offset) - 1em)) 72% no-repeat
 }
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-round]::after{
- content:"";display:block;position:absolute;top:0;height:var(--turn-height);left:6em;
- right:calc(var(--friends-width) + 10px);
- background:var(--ec-trail) center/clamp(245px,100%,470px) 94% no-repeat;
- mask-image:linear-gradient(to right,transparent,#000 13px,#000 calc(100% - 13px),transparent);
- pointer-events:none
+ content:"";display:block;position:absolute;right:6px;top:var(--turn-height);
+ transform:translateY(-91.8%);z-index:1;width:var(--friends-width);aspect-ratio:1254/280;
+ background:var(--ec-scene) center var(--scene-y)/100% auto no-repeat;pointer-events:none
 }
+.ec-panel .ec-animal-mark[data-swatch]{
+ display:block;flex:none;width:auto;height:22px;aspect-ratio:var(--sprite-ratio);
+ background:var(--ec-scene) var(--sprite-x) 97.25%/var(--sprite-width) auto no-repeat
+}
+.ec-panel .ec-animals .ec-scenery{
+ display:block;flex:none;position:relative;width:100%;height:37px
+}
+.ec-panel .ec-animals .ec-scenery::before{
+ content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(100%,154px);aspect-ratio:1254/280;
+ background:var(--ec-scene) center var(--scene-y)/100% auto no-repeat
+}
+.ec-panel .ec-animals:not(.ec-pages) button[data-swatch]{color:var(--ec-text);padding:6px 4px;min-height:67px;gap:3px}
+.ec-panel .ec-animals:not(.ec-pages) button[data-swatch] .ec-label{font-size:12px;white-space:nowrap}
+[data-ec-narrow] .ec-panel .ec-animals:not(.ec-pages){grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+[data-ec-narrow] .ec-panel .ec-animals:not(.ec-pages) button[data-swatch]{min-height:61px;padding:4px}
+[data-ec-narrow] .ec-panel .ec-animals :is(.ec-scenery,.ec-old-paper){height:31px}
+.ec-panel .ec-animals.ec-pages{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.ec-panel .ec-animals.ec-pages:has(button[hidden]){grid-template-columns:repeat(4,minmax(0,1fr))}
+[data-ec-narrow] .ec-panel .ec-animals.ec-pages button{
+ flex-direction:column;min-height:49px;padding:5px 0;gap:3px;font-size:11.5px;white-space:nowrap
+}
+[data-ec-narrow] .ec-panel .ec-animals.ec-pages .ec-label{white-space:nowrap}
+[data-ec-narrow] .ec-panel .ec-animals.ec-pages button svg{height:10px;width:10px;top:1px;right:1px}
+@media(max-width:355px){
+ [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"][data-ec-round]{--turn-height:calc(50px * var(--lumiverse-font-scale,1))}
+}
+
 /* Use the native button and its live label. No graphic inside the fence. */
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="MessageContent"] [class*="_codeBlock_"] [data-code-copy]{
  position:relative;color:var(--paw-label)!important;width:auto;height:24px;min-width:36px;
@@ -1933,7 +1969,7 @@ export function setup(ctx){
   }
 function openAnimals(){
    const header=tag('div','ec-paint-head ec-animal-heading');
-   const back=makeButton('동물 테마','back',()=>{openPanel();panel.querySelector('.ec-animal-menu')?.focus({preventScroll:true})});
+   const back=makeButton('캐릭터 테마','back',()=>{openPanel();panel.querySelector('.ec-animal-menu')?.focus({preventScroll:true})});
    back.setAttribute('aria-label','더보기로 돌아가기');
    const done=makeButton('완료','',()=>{dismiss();plus.focus({preventScroll:true})},'ec-done');
    header.append(back,done);panel.replaceChildren(header);
@@ -2023,7 +2059,7 @@ function openAnimals(){
    leading.forEach((b,i)=>appendNative(b,i?'음성 입력':'파일 첨부'));
    if(action('tools'))panel.append(makeButton('이 채팅 설정','settings',()=>subtool('settings')));
    if(artwork){
-    const animals=makeButton('동물 테마','',openAnimals,'ec-animal-menu');
+    const animals=makeButton('캐릭터 테마','',openAnimals,'ec-animal-menu');
     const mark=tag('span','ec-animal-mark');mark.setAttribute('aria-hidden','true');
     mark.dataset.swatch=scene!=='off'?scene:'field';
     animals.prepend(mark);panel.append(animals);
