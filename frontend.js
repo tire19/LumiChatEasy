@@ -1346,52 +1346,6 @@ function loadAnimal(part){
 function saveAnimal(part,id){
  try{window.localStorage.setItem(animalKey+part,id)}catch{}
 }
-// Use only the active character theme's bundled strip. The dialog never invokes a chat action.
-const runGroups={
- cat:['랄토스 · 마릴 · 마휘핑 · 디안시','271/62','#fffaf6','#483331','#f8ebe5'],
- field:['마이농 · 플러시 · 피츄 · 피카츄','340/82','#fffdf4','#3c3526','#e8eecf'],
- sea:['미츠리 · 무이치로 · 시노부 · 기유','276/62','#1b2b44','#f4f2fc','#272e50']
-};
-function runStyles(id,asset){
- const [,ratio,paper,ink,lane]=runGroups[id];
- return '[data-easy-chat][data-ec-paper="'+id+'"],dialog.ec-run-preview[data-group="'+id+'"]{--ec-run:'+asset('runners')+';--run-ratio:'+ratio+';--run-paper:'+paper+';--run-ink:'+ink+';--run-lane:'+lane+'}';
-}
-function mountRunners(){
- let button=null,dialog=null,theme=null;
- function closeArt(){
-  const box=dialog;if(!box)return;
-  dialog=null;if(box.open)box.close();box.remove();
- }
- function openArt(){
-  if(!theme||dialog||!button?.isConnected)return;
-  const box=tag('dialog','ec-run-preview'),title=animalThemes[theme];
-  const head=tag('header'),body=tag('section'),art=tag('div','ec-run-art');
-  const close=makeButton('그림 닫기','',closeArt,'',false);
-  close.textContent='×';close.autofocus=true;
-  head.append(tag('span','',title),close);
-  body.append(art,tag('p','',runGroups[theme][0]));
-  box.dataset.group=theme;box.setAttribute('aria-label',title+' · 달리는 친구들');box.append(head,body);
-  box.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();closeArt()}});
-  box.addEventListener('cancel',e=>{e.preventDefault();closeArt()});
-  box.addEventListener('close',()=>{if(dialog===box)closeArt()});
-  box.addEventListener('click',e=>{e.stopPropagation();if(e.target===box)closeArt()});
-  dialog=box;
-  try{document.body.append(box);box.showModal();close.focus({preventScroll:true})}catch{closeArt()}
- }
- function clear(){
-  closeArt();button?.remove();button=null;theme=null;
- }
- function update(host,id){
-  if(!host||!Object.hasOwn(runGroups,id)){if(button)clear();return}
-  if(button?.parentNode===host&&theme===id)return;
-  clear();theme=id;
-  button=makeButton(runGroups[id][0]+' 크게 보기','',openArt,'ec-runners',false);
-  button.setAttribute('aria-haspopup','dialog');
-  host.append(button);
- }
- return {clear,update};
-}
-
 function animalStyles(ctx){
  if(!ctx.assets?.url)return '';
  try{
@@ -1399,7 +1353,6 @@ function animalStyles(ctx){
   for(const id of Object.keys(animalThemes)){
    const image=file=>'url("'+ctx.assets.url(file)+'")';
    const asset=what=>image('season-'+id+'-'+what+'.png');
-   rules+=runStyles(id,asset);
    rules+='[data-easy-chat][data-ec-paper="'+id+'"],.ec-panel [data-swatch="'+id+'"]{--ec-scene:'+image('lumi-seasons-v1.webp')+';--ec-sides:'+asset('sides')+';--ec-pal:'+asset('pal')+';--ec-trail:'+asset('trail')+'}';
    rules+='@media (max-resolution:1.4dppx){[data-easy-chat][data-ec-paper="'+id+'"],.ec-panel [data-swatch="'+id+'"]{--ec-scene:'+image('lumi-seasons-small-v1.webp')+'}}';
    if(id==='field')rules+='#mari-token-receipt[data-ec-critters="field"]{--ec-animal-icons:'+image('paw-field-icons.png')+'}';
@@ -1589,47 +1542,27 @@ const animalCSS=`/* Only change the five usage marks. Ticket dimensions, text, b
 [data-easy-chat][data-ec-paper="sea"] [data-spindle-mount="chat_top_dock"]{
  background:linear-gradient(90deg,var(--paw-ui) 50%,transparent),conic-gradient(#205053 25%,transparent 0 50%,#205053 0 75%,transparent 0) 0 0/26px 26px,var(--paw-ui)!important
 }
-/* Use the companion slot at the left of the final answer, even on greetings. */
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-ready][data-ec-sheet][data-ec-companion] .ec-answer::before{
- background:var(--ec-scene) var(--sprite-x) 97.25%/var(--sprite-width) auto no-repeat;
- height:min(39px,var(--ec-tap,36px));aspect-ratio:var(--sprite-ratio);
- width:auto;min-width:0;flex:0 1 auto;margin:0 auto 0 0;filter:var(--paw-art-filter)
+/* The picture shares the space between the completed reply and the receipt.
+   No spacer, input overlay, click target or additional scroll notifications. */
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-companion] [data-component="SwipeControls"]{
+ position:relative;
 }
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-ready][data-ec-companion] .ec-answer{flex-wrap:nowrap}
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-component="BubbleMessage"][data-ec-companion] [data-component="SwipeControls"]{
  align-self:stretch;background:transparent;border-color:transparent
 }
-/* The runner shares the native swipe row. Leave all three native controls intact.
-   The negative margin uses four pixels of the host's existing six-pixel gap. */
-.ec-runners{display:none!important}
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-ready][data-ec-companion] [data-component="SwipeControls"] > button.ec-runners{
- display:flex!important;align-items:center;justify-content:flex-end;align-self:flex-end;
- flex:0 1 var(--run-width);width:var(--run-width);height:var(--ec-tap,36px);min-height:0;min-width:0;
- margin:-4px 3px 0 auto;box-sizing:border-box;overflow:hidden;
- border:0!important;background:none!important;box-shadow:none!important;border-radius:5px;
- padding:0;cursor:zoom-in;touch-action:manipulation;-webkit-tap-highlight-color:transparent
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-companion] [data-component="SwipeControls"]::after{
+ content:"";display:block;align-self:flex-end;pointer-events:none;user-select:none;
+ flex:0 0 auto;aspect-ratio:var(--sprite-ratio);height:36px;margin:-4px 9px 0 auto;
+ background:var(--ec-scene) var(--sprite-x) 97.25%/var(--sprite-width) auto no-repeat;
+ filter:var(--paw-art-filter)
 }
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-companion] .ec-runners::before,.ec-run-art{
- content:"";display:block;flex:none;pointer-events:none;user-select:none;
- width:100%;aspect-ratio:var(--run-ratio);background:var(--ec-run) center/contain no-repeat;
- -webkit-mask-image:linear-gradient(to right,transparent,#000 3%,#000 96%,transparent),linear-gradient(to bottom,transparent,#000 6%,#000 94%,transparent);
- -webkit-mask-composite:source-in;
- mask-image:linear-gradient(to right,transparent,#000 3%,#000 96%,transparent),linear-gradient(to bottom,transparent,#000 6%,#000 94%,transparent);
- mask-composite:intersect
+/* No swipe strip on greetings or when the control is disabled. The left
+   ornament slot in the action row is already tall enough for a small friend. */
+[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-ready][data-ec-sheet][data-ec-companion]:not(:has([data-component="SwipeControls"])) .ec-answer::before{
+ background:var(--ec-scene) var(--sprite-x) 97.25%/var(--sprite-width) auto no-repeat;
+ height:28px;aspect-ratio:var(--sprite-ratio);flex:none;width:auto;max-width:none;
+ margin-left:0;filter:var(--paw-art-filter)
 }
-[data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]) [data-ec-companion] [data-component="SwipeControls"] > button.ec-runners{--run-width:calc(var(--ec-tap,36px) * var(--run-ratio))}
-dialog.ec-run-preview{
- position:fixed;inset:0;box-sizing:border-box;width:min(370px,calc(100vw - 28px));max-height:calc(100dvh - 24px);
- margin:auto;padding:0;background:var(--run-paper);color:var(--run-ink);border:0;border-radius:18px;
- box-shadow:0 8px 36px #16112138;overflow:auto;font:500 14px/1.45 "LumiChat Pretendard",system-ui,sans-serif
-}
-dialog.ec-run-preview::backdrop{background:#10132562}
-.ec-run-preview header{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 2px 16px;font-weight:600}
-.ec-run-preview header button{color:inherit;display:grid;place-items:center;background:transparent;box-shadow:none;border:0;font:400 21px/1 system-ui;width:42px;height:42px;cursor:pointer;border-radius:50%}
-.ec-run-preview header button:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
-.ec-run-preview section{padding:12px 12px 16px;background:var(--run-lane);text-align:center}
-.ec-run-preview p{margin:9px 0 0;font:inherit;font-size:12.5px;word-break:keep-all}
-
 /* Keep symbols calmer than writing. The button states and receipt
    calculations are still owned by their respective extensions. */
 [data-easy-chat]:is([data-ec-paper="cat"],[data-ec-paper="field"],[data-ec-paper="sea"]){
@@ -2285,7 +2218,6 @@ function openAnimals(){
   const id=ctx.dom.getMessageId(card);
   if(!id)return;
   const line=tag('div','ec-answer');line.hidden=true;
-  let runners=null;
   line.setAttribute('role','group');line.setAttribute('aria-label','메시지 작업');
   const orig=()=>card.querySelector(':scope > [class*="_actionsWrap_"],:scope > [data-component="BubbleActions"]');
   const ready=()=>!!orig()&&card.dataset.part==='character'&&card.isConnected;
@@ -2316,13 +2248,7 @@ function openAnimals(){
    const resized=card.hasAttribute('data-ec-ready')!==on||card.hasAttribute('data-ec-sheet')!==sheet;
    flag(card,'data-ec-ready',on);line.hidden=!on;
    flag(card,'data-ec-sheet',sheet);
-   const companion=sheet&&last===id&&card.dataset.part==='character';
-   flag(card,'data-ec-companion',companion);
-   const slot=companion?swipeSlot(card):null;
-   if(slot&&scene!=='off'){
-    if(!runners)runners=mountRunners();
-    runners.update(slot.next.parentElement,scene);
-   }else if(runners){runners.clear();runners=null}
+   flag(card,'data-ec-companion',sheet&&last===id&&card.dataset.part==='character');
    // Older rows are recycled while scrolling. Tell the native virtualizer
    // to keep its visible anchor if our layout changes above the reader.
    if(resized&&card.isConnected&&card.closest('[data-virtual-index]')){
@@ -2332,7 +2258,7 @@ function openAnimals(){
    }
    if(!on){collapse();return}
    const show=last===id&&ready();
-   regen.hidden=!show||!input.action('regen')||!(sheet?slot:swipeSlot(card));
+   regen.hidden=!show||!input.action('regen')||!swipeSlot(card);
    moreText.hidden=!show||!input.action('continue');
   }
   const unmark=marks.watch(card);
@@ -2345,7 +2271,7 @@ function openAnimals(){
   const before=card.querySelector('[data-spindle-mount="message_body_before"]');
   if(before)observer.observe(before,{subtree:true,childList:true,attributes:true,attributeFilter:['data-view']});
   queue();
-  return ()=>{if(pendingRegen?.source===binding)pendingRegen.cancel();observer.disconnect();runners?.clear();unmark();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');card.removeAttribute('data-ec-companion');queue()};
+  return ()=>{if(pendingRegen?.source===binding)pendingRegen.cancel();observer.disconnect();unmark();replies.delete(binding);collapse();line.remove();card.removeAttribute('data-ec-ready');card.removeAttribute('data-ec-sheet');card.removeAttribute('data-ec-companion');queue()};
  }
  function cleanup(){
   live=false;if(raf)cancelAnimationFrame(raf);
